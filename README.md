@@ -25,8 +25,9 @@ Sem a chave a ferramenta funciona normal, só não se atualiza sozinha. Nunca co
 
 ## Publicar uma versão nova
 1. Aumente `VERSAO` em `linux/ahgora/versao.py` **e** `windows/ahgora/versao.py` (ex.: `1.1.0`).
-2. Crie a tag com o que mudou: `git tag -a v1.1.0 -m "- o que mudou"` e envie: `git push --tags`.
-3. O GitHub monta o pacote do Linux e o `.exe` do Windows sozinho (aba **Actions**) e publica em Releases.
+2. No GitHub: aba **Actions** > **Publicar versão** > **Run workflow**. Digite a versão (`1.1.0`) e o que mudou
+   (itens separados por `;`). Também funciona criando a tag: `git tag -a v1.1.0 -m "..."` + `git push --tags`.
+3. O GitHub monta o pacote do Linux e o `.exe` do Windows sozinho (uns 10 minutos) e publica em Releases.
 
 ## Segurança
 Nada de senha, cookie ou dado de servidor vai para cá (veja `.gitignore`): o login do Ahgora fica

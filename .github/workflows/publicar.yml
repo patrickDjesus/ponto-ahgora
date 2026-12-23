@@ -4,6 +4,17 @@ name: Publicar versão
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:          # botão "Run workflow" na aba Actions
+    inputs:
+      versao:
+        description: "Versão (igual à do código, ex.: 1.0.0)"
+        required: true
+      notas:
+        description: "O que mudou (separe os itens com ;)"
+        required: false
+        default: "Melhorias e correções"
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.versao) || github.ref_name }}
 permissions:
   contents: write
 jobs:
@@ -13,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: A versão no código tem que ser igual à da tag
         run: |
-          V="${GITHUB_REF_NAME#v}"
+          V="${TAG#v}"
           for f in linux/ahgora/versao.py windows/ahgora/versao.py; do
             grep -q "VERSAO = \"$V\"" "$f" || { echo "::error::$f não está na versão $V"; exit 1; }
           done
@@ -55,6 +66,13 @@ jobs:
       - name: Cria a versão no GitHub
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTAS: ${{ inputs.notas }}
         run: |
-          gh release create "$GITHUB_REF_NAME" ponto-ahgora-linux.zip PontoAhgora-equipe.zip \
-            --repo "$GITHUB_REPOSITORY" --title "Versão ${GITHUB_REF_NAME#v}" --notes-from-tag
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            printf '%s' "$NOTAS" | tr ';' '\n' | sed 's/^ *//; /^$/d; s/^/- /' > notas.md
+            gh release create "$TAG" ponto-ahgora-linux.zip PontoAhgora-equipe.zip \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Versão ${TAG#v}" --notes-file notas.md
+          else
+            gh release create "$TAG" ponto-ahgora-linux.zip PontoAhgora-equipe.zip \
+              --repo "$GITHUB_REPOSITORY" --title "Versão ${TAG#v}" --notes-from-tag
+          fi
