@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 
 from ahgora import config, ficha
 from ahgora.cliente import ClienteAhgora
-from ahgora.sessao import abrir_navegador, novo_contexto
+from ahgora.sessao import abrir_navegador
 
 CAMPO = ficha.CAMPO_SENHA
 SENHA = config.SENHA_PADRAO
@@ -71,7 +71,13 @@ def main():
 
     with sync_playwright() as p:
         navegador = abrir_navegador(p, visivel=False)
-        contexto = novo_contexto(navegador)
+        # se apresenta igual ao navegador em que você entrou no Ahgora (senão o site pode
+        # achar que é outro computador e pedir login de novo)
+        ua = config.ARQ_USER_AGENT.read_text(encoding="utf-8").strip() if config.ARQ_USER_AGENT.exists() else ""
+        contexto = navegador.new_context(locale="pt-BR", timezone_id="America/Sao_Paulo",
+                                         viewport={"width": 1400, "height": 900},
+                                         storage_state=str(config.ARQ_SESSAO),
+                                         **({"user_agent": ua.replace("HeadlessChrome", "Chrome")} if ua else {}))
 
         def interceptar(rota):
             req = rota.request
@@ -83,8 +89,12 @@ def main():
         contexto.route("**/*", interceptar)
         pg = contexto.new_page()
         pg.goto(url, wait_until="networkidle", timeout=60000)
-        if "login" in pg.url.lower():
-            print("A sessão expirou: abra a ferramenta, entre no Ahgora e rode de novo.")
+        caminho_final = urlsplit(pg.url).path
+        campo_senha_login = pg.locator("input[type=password]").count()
+        print(f"página aberta: {caminho_final} (login pedido: {'sim' if campo_senha_login else 'não'})")
+        if pg.locator(f'[name="{CAMPO}"]').count() == 0 and (campo_senha_login or "login" in caminho_final.lower()):
+            print("O navegador escondido caiu na tela de login (o login da ferramenta não passou pra ele).")
+            print("Me mande esta saída: vou ver outro jeito de passar o login.")
             return
         antes = pg.evaluate(PEGAR_CAMPOS)
         print(f"ficha aberta: {len(antes)} campos na página")

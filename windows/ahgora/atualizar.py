@@ -75,11 +75,16 @@ def _github(caminho):
     r = requests.get(f"{API}{caminho}", timeout=10, headers=_cabecalhos())
     if r.status_code == 401:
         raise ErroAtualizacao("A chave do GitHub (ATUALIZACAO_TOKEN no .env) não vale mais. Peça uma nova ao TI.")
+    if r.status_code == 404 and caminho.endswith("/releases/latest"):
+        # o GitHub diz "não encontrado" tanto para "sem versão publicada" quanto para "não existe/privado"
+        repo = requests.get(f"{API}{caminho.rsplit('/releases', 1)[0]}", timeout=10, headers=_cabecalhos())
+        if repo.status_code == 200:
+            raise ErroAtualizacao("Repositório achado, mas ainda não tem nenhuma versão publicada "
+                                  "(no GitHub: aba Actions > Publicar versão > Run workflow).")
+        raise ErroAtualizacao("Não achei o repositório no GitHub. Se ele for privado, falta a chave "
+                              "ATUALIZACAO_TOKEN no .env (veja o README).")
     if r.status_code == 404:
-        if not os.getenv("ATUALIZACAO_TOKEN", "").strip():
-            raise ErroAtualizacao("Não consegui ver as versões. O repositório é privado: falta a chave "
-                                  "ATUALIZACAO_TOKEN no .env (veja o LEIA-ME/README).")
-        raise ErroAtualizacao("Ainda não tem nenhuma versão publicada no GitHub.")
+        raise ErroAtualizacao("O GitHub não achou o que foi pedido.")
     if r.status_code == 403:
         raise ErroAtualizacao("O GitHub pediu para esperar um pouco (muitas consultas). Tente daqui a uma hora.")
     if r.status_code != 200:
