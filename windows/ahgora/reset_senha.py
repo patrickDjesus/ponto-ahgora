@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 
 from . import config, ficha
 from .cliente import ClienteAhgora
-from .sessao import abrir_navegador, novo_contexto, salvar_sessao
+from .sessao import abrir_navegador, salvar_sessao
 
 CAMPO = ficha.CAMPO_SENHA
 MD5 = ficha.CAMPO_SENHA_MD5
@@ -44,11 +44,42 @@ class Parou(Exception):
     pass
 
 
-def _url(matricula):
+def _url_e_cliente(matricula):
+    cli = None
     try:
-        return ficha._url_da_ficha(ClienteAhgora(), matricula)
+        cli = ClienteAhgora()
+        return ficha._url_da_ficha(cli, matricula), cli
     except Exception:
-        return f"{config.URL_BASE}/funcionarios/edita/?matric={matricula}"
+        return f"{config.URL_BASE}/funcionarios/edita/?matric={matricula}", cli
+
+
+def _sessao_viva(cli):
+    """O login que a FERRAMENTA está usando agora, no formato do navegador.
+
+    O arquivo de sessão guarda a validade antiga dos cookies: o navegador acharia que venceu e
+    pediria login. Aqui vão os valores atuais (renovados pelo Ahgora) e sem a validade velha."""
+    estado = json.loads(config.ARQ_SESSAO.read_text(encoding="utf-8"))
+    atuais = {(c.name, c.domain): c.value for c in cli.http.cookies} if cli else {}
+    for c in estado.get("cookies", []):
+        c["value"] = atuais.get((c["name"], c.get("domain", "")), c["value"])
+        c["expires"] = -1                         # vale enquanto o navegador estiver aberto
+    return estado
+
+
+def _abrir(p, url, estado, visivel):
+    navegador = abrir_navegador(p, visivel=visivel)
+    opcoes = {"locale": "pt-BR", "timezone_id": "America/Sao_Paulo", "viewport": {"width": 1400, "height": 900},
+              "storage_state": estado}
+    if not visivel:
+        # o navegador escondido se identifica como "HeadlessChrome": usa a identidade normal
+        tmp = navegador.new_page()
+        ua = tmp.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
+        tmp.close()
+        opcoes["user_agent"] = ua
+    contexto = navegador.new_context(**opcoes)
+    pg = contexto.new_page()
+    pg.goto(url, wait_until="networkidle", timeout=60000)
+    return navegador, contexto, pg
 
 
 def _envio(req):
@@ -80,16 +111,19 @@ def _esperar_login(pg, campo):
 
 def resetar(matricula):
     m = ficha._matricula_ok(matricula)
-    url = _url(m)
+    url, cli = _url_e_cliente(m)
     estado = {"liberar_salvar": False, "envio_ok": None, "motivo": "", "salvou": False}
 
     with sync_playwright() as p:
-        navegador = abrir_navegador(p, visivel=True)
-        try:
-            contexto = novo_contexto(navegador)
-            pg = contexto.new_page()
-            pg.goto(url, wait_until="networkidle", timeout=60000)
+        # 1º sem janela, com o login da ferramenta; só se o Ahgora pedir login abre a janela
+        navegador, contexto, pg = _abrir(p, url, _sessao_viva(cli), visivel=False)
+        campo = pg.locator(f'[name="{CAMPO}"]')
+        if not campo.count():
+            navegador.close()
+            print("O Ahgora pediu login: abrindo a janela.", flush=True)
+            navegador, contexto, pg = _abrir(p, url, _sessao_viva(cli), visivel=True)
             campo = pg.locator(f'[name="{CAMPO}"]')
+        try:
             if not campo.count():
                 print("O Ahgora pediu login: entre pela janela que abriu.", flush=True)
                 if not _esperar_login(pg, campo):

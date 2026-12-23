@@ -1720,7 +1720,7 @@ function pedirResetSenha(p, btn) {
     titulo: "Resetar a senha do My Ahgora",
     conteudo: [linhaPessoa(p.nome, p.matricula),
       dl(["Senha nova", "a padrão (1234567)"], ["Hoje", p.senha === "alterada" ? "trocada pela pessoa" : "não sei"]),
-      el("p", { class: "nota", style: "margin:0", textContent: "Vai abrir uma janela do Ahgora. Se pedir login, entre por ela. Depois não mexa nela: a ferramenta troca só a senha, salva e confere." })],
+      el("p", { class: "nota", style: "margin:0", textContent: "A ferramenta faz isso por trás, sem abrir nada: troca só a senha, salva e confere. Só se o Ahgora pedir login aparece uma janela para você entrar." })],
     textoOk: "Continuar", icone: "chave",
     onOk: () => confirmar({
       titulo: "Tem certeza que quer resetar a senha?",
@@ -1732,8 +1732,8 @@ function pedirResetSenha(p, btn) {
   });
 }
 async function resetarSenha(p, btn) {
-  carregando(btn, "Resetando: veja a janela do Ahgora");
-  toast("Abrindo o Ahgora. Se pedir login, entre pela janela.");
+  carregando(btn, "Resetando a senha");
+  toast("Resetando a senha. Leva alguns segundos.");
   const r = await fetch("/api/senha/resetar", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ matricula: p.matricula, confirmado: true }) }).then(x => x.json())
     .catch(() => ({ ok: false, erro: "A ferramenta não respondeu. Confira a ficha no Ahgora." }));
