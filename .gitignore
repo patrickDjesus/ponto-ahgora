@@ -1,0 +1,13 @@
+# NUNCA vão pro GitHub: login, mensagens próprias, configurações e registros de cada computador
+.env
+sessao/
+personalizado/
+logs/
+prints/
+.venv/
+.venv-build/
+__pycache__/
+*.pyc
+*.zip
+build/
+dist/

@@ -1,0 +1,41 @@
+MONTAR (so voce, 1 vez por versao)
+==================================
+Esta pasta e o CODIGO. Os arquivos .py e .spec abrem no editor, e normal.
+1. Dois cliques em gerar-exe.bat e espere o "Pronto!".
+   (Se faltar o Python 3.12, ele baixa e instala sozinho.)
+2. Sai pronto:  dist\PontoAhgora-equipe.zip   -> e isso que vai para a equipe.
+
+
+INSTALAR (cada PC, inclusive o seu): 1 clique
+=============================================
+1. Extraia o PontoAhgora-equipe.zip (botao direito > Extrair tudo).
+2. Dois cliques em Instalar.bat.
+   - Se aparecer "O Windows protegeu o computador": "Mais informacoes" >
+     "Executar assim mesmo" (so na 1a vez).
+3. Pronto: ele instala em C:\Users\<voce>\PontoAhgora, cria o atalho
+   "Ponto Ahgora" na Area de Trabalho e no menu Iniciar, e ja abre.
+   A pasta extraida pode ser apagada.
+Nao precisa de Python nem de administrador.
+
+ATUALIZAR: mesmo passo com o zip novo. Login, mensagens e logs ficam.
+
+
+PONTO AHGORA (Windows)
+======================
+
+USAR
+- Dois cliques no atalho "Ponto Ahgora". Clicar de novo so reabre a janela.
+
+PRIMEIRO ACESSO
+- Vá em Configurações > Login do Ahgora, preencha usuário, código da empresa
+  e senha e clique em Salvar. A senha fica no Gerenciador de Credenciais do
+  Windows (não em arquivo).
+- Clique em "Entrar agora": o Edge abre na tela do Ahgora e preenche sozinho.
+  Se aparecer captcha, resolva e pronto.
+
+ONDE FICAM OS DADOS (C:\Users\<voce>\PontoAhgora)
+- sessao\        sessão do Ahgora (não copie para outra pessoa: é o seu login)
+- personalizado\ suas mensagens e seu usuário
+- logs\          registros de erros (sem nomes nem matrículas)
+
+Precisa do Microsoft Edge (já vem no Windows 10 e 11).

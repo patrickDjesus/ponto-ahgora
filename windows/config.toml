@@ -1,0 +1,31 @@
+# Textos das mensagens. Pode editar à vontade.
+# {matricula}, {chave} e {senha} são trocados automaticamente pela ferramenta.
+# {senha} = a senha padrão, ou o texto de "senha_alterada" se a pessoa já trocou a senha.
+
+[mensagens]
+nao_encontrado = """O seu nome não foi encontrado no nosso sistema. Favor, entrar em contato com o RH para que possam fazer o seu cadastro. O número do RH é: 4820700423"""
+
+dispositivo_criado = """My Ahgora
+Código da Empresa : a255599
+Matrícula : {matricula}
+Senha : {senha}
+
+Multi
+Código de Ativação: {chave}"""
+
+# Vai no lugar de {senha} quando a pessoa JÁ trocou a senha padrão no app.
+senha_alterada = """a mesma que você já usa (você já trocou a senha padrão)"""
+
+# Dispositivo coletivo (ex.: celular da CEI). Variáveis:
+# {nome_dispositivo}, {chave}, {quantidade} e {lista} (um servidor por linha: NOME – matrícula)
+dispositivo_coletivo = """My Ahgora - Multi
+Dispositivo: {nome_dispositivo}
+Código da Empresa : a255599
+Código de Ativação: {chave}
+
+Colaboradores autorizados ({quantidade}):
+{lista}"""
+
+[atualizacao]
+# Repositório no GitHub de onde vêm as versões novas ("dono/nome"). Vazio = não procura.
+repositorio = ""

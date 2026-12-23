@@ -1,0 +1,18 @@
+# Segredos e configs locais
+.env
+
+# Sessão do Ahgora (contém seus cookies de login: quem tiver esse arquivo entra como você)
+sessao/
+
+# Logs e prints podem conter dados de servidores (LGPD)
+logs/
+prints/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+personalizado/
+dist/
+build/
+.venv-build/

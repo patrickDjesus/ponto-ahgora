@@ -1,0 +1,20 @@
+# Gera o PontoAhgora.exe num Windows do GitHub (de graça) e deixa para download.
+name: Gerar PontoAhgora.exe
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: pyinstaller --noconfirm PontoAhgora.spec
+      - run: Copy-Item LEIA-ME.txt dist/PontoAhgora/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PontoAhgora-Windows
+          path: dist/PontoAhgora

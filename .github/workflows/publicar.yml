@@ -1,0 +1,60 @@
+# Publica uma versão nova: ao criar uma tag vX.Y.Z, monta o pacote do Linux e o .exe do
+# Windows e põe os dois na página "Releases". As ferramentas instaladas procuram lá.
+name: Publicar versão
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: A versão no código tem que ser igual à da tag
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          for f in linux/ahgora/versao.py windows/ahgora/versao.py; do
+            grep -q "VERSAO = \"$V\"" "$f" || { echo "::error::$f não está na versão $V"; exit 1; }
+          done
+  linux:
+    needs: conferir
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd linux && zip -rq ../ponto-ahgora-linux.zip .
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: ponto-ahgora-linux.zip }
+  windows:
+    needs: conferir
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Bibliotecas
+        working-directory: windows
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Monta o PontoAhgora.exe
+        working-directory: windows
+        run: pyinstaller --noconfirm PontoAhgora.spec
+      - name: Zip para a equipe
+        shell: pwsh
+        working-directory: windows
+        run: |
+          Copy-Item LEIA-ME.txt, Instalar.bat dist/PontoAhgora/
+          Compress-Archive -Path dist/PontoAhgora -DestinationPath ../PontoAhgora-equipe.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: PontoAhgora-equipe.zip }
+  publicar:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - name: Cria a versão no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" ponto-ahgora-linux.zip PontoAhgora-equipe.zip \
+            --repo "$GITHUB_REPOSITORY" --title "Versão ${GITHUB_REF_NAME#v}" --notes-from-tag
