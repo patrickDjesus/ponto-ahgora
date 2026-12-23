@@ -15,6 +15,14 @@ Página **Releases** (à direita): `ponto-ahgora-linux.zip` (Linux) ou `PontoAhg
 Ao abrir, a ferramenta pergunta ao GitHub se há versão nova e, se houver, mostra um aviso com
 "Atualizar agora". Ela troca só o programa: login, mensagens e `.env` ficam no computador.
 
+### Repositório privado: chave de leitura em cada computador
+Como o repositório é privado, cada computador precisa de uma chave **só de leitura** para baixar versões:
+1. GitHub > Settings > Developer settings > *Fine-grained tokens* > Generate new token.
+2. Repository access: **só** `ponto-ahgora`. Permissions: **Contents: Read-only** (nada mais). Validade: até 1 ano.
+3. Coloque no `.env` da ferramenta (Linux: `~/PontoAhgora/.env`; Windows: `.env` ao lado do `PontoAhgora.exe`):
+   `ATUALIZACAO_TOKEN=github_pat_...`
+Sem a chave a ferramenta funciona normal, só não se atualiza sozinha. Nunca coloque a chave no código.
+
 ## Publicar uma versão nova
 1. Aumente `VERSAO` em `linux/ahgora/versao.py` **e** `windows/ahgora/versao.py` (ex.: `1.1.0`).
 2. Crie a tag com o que mudou: `git tag -a v1.1.0 -m "- o que mudou"` e envie: `git push --tags`.

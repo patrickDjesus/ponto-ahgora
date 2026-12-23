@@ -28,4 +28,4 @@ Colaboradores autorizados ({quantidade}):
 
 [atualizacao]
 # Repositório no GitHub de onde vêm as versões novas ("dono/nome"). Vazio = não procura.
-repositorio = ""
+repositorio = "patrickDjesus/ponto-ahgora"

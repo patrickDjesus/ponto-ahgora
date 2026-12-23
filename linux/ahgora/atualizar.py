@@ -61,10 +61,24 @@ def _numeros(versao):
     return tuple(int(x) for x in achados[:3]) + (0,) * (3 - min(3, len(achados)))
 
 
+def _cabecalhos(accept="application/vnd.github+json"):
+    """Repositório privado: precisa de uma chave SÓ DE LEITURA no .env (ATUALIZACAO_TOKEN).
+    A chave nunca vai para o código nem para o log."""
+    h = {"Accept": accept, "User-Agent": "PontoAhgora-atualizador"}
+    token = os.getenv("ATUALIZACAO_TOKEN", "").strip()
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    return h
+
+
 def _github(caminho):
-    r = requests.get(f"{API}{caminho}", timeout=10,
-                     headers={"Accept": "application/vnd.github+json", "User-Agent": "PontoAhgora-atualizador"})
+    r = requests.get(f"{API}{caminho}", timeout=10, headers=_cabecalhos())
+    if r.status_code == 401:
+        raise ErroAtualizacao("A chave do GitHub (ATUALIZACAO_TOKEN no .env) não vale mais. Peça uma nova ao TI.")
     if r.status_code == 404:
+        if not os.getenv("ATUALIZACAO_TOKEN", "").strip():
+            raise ErroAtualizacao("Não consegui ver as versões. O repositório é privado: falta a chave "
+                                  "ATUALIZACAO_TOKEN no .env (veja o LEIA-ME/README).")
         raise ErroAtualizacao("Ainda não tem nenhuma versão publicada no GitHub.")
     if r.status_code == 403:
         raise ErroAtualizacao("O GitHub pediu para esperar um pouco (muitas consultas). Tente daqui a uma hora.")
@@ -94,7 +108,8 @@ def checar():
 
 # ------------------------------------------------------------------ aplicar
 def _baixar(url, destino):
-    with requests.get(url, timeout=60, stream=True, headers={"User-Agent": "PontoAhgora-atualizador"}) as r:
+    # pelo endereço da API do arquivo: funciona também em repositório privado (com a chave)
+    with requests.get(url, timeout=60, stream=True, headers=_cabecalhos("application/octet-stream")) as r:
         if r.status_code != 200:
             raise ErroAtualizacao(f"Não consegui baixar a versão nova ({r.status_code}).")
         total = 0
@@ -140,7 +155,7 @@ def aplicar():
             raise ErroAtualizacao("Não tem versão nova para instalar.")
         rel = _github(f"/repos/{info['repositorio']}/releases/latest")
         pacote = next(a for a in rel["assets"] if a.get("name") == ARQUIVO_DO_PACOTE)
-        url = str(pacote.get("browser_download_url") or "")
+        url = str(pacote.get("url") or pacote.get("browser_download_url") or "")
         if not url.startswith("https://") and not os.getenv("ATUALIZACAO_API"):
             raise ErroAtualizacao("Endereço do pacote estranho. Nada foi trocado.")
         tmp = Path(tempfile.mkdtemp(prefix="pontoahgora-atualizacao-"))
