@@ -14,7 +14,6 @@ A saída mostra só NOMES de campos, nunca valores (sem CPF, sem senha). Pode ma
 import json
 import re
 import sys
-import time
 from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -89,19 +88,10 @@ def main():
         print(f"página aberta: {urlsplit(pg.url).path}")
         campo = pg.locator(f'[name="{CAMPO}"]')
         if campo.count() == 0:
-            print("O Ahgora pediu login nessa janela. Entre por ela (e-mail e senha); espero até 3 minutos.")
-            fim = time.time() + 180
-            ultima_ida = 0.0
-            while time.time() < fim and campo.count() == 0:
-                caminho = urlsplit(pg.url).path.lower()
-                fora_do_login = not any(x in caminho for x in ("email", "login", "senha", "password", "auth"))
-                if fora_do_login and time.time() - ultima_ida > 10:   # entrou: volta para a ficha
-                    ultima_ida = time.time()
-                    try:
-                        pg.goto(url, wait_until="networkidle", timeout=60000)
-                    except Exception:
-                        pass
-                pg.wait_for_timeout(2000)
+            print("O Ahgora pediu login nessa janela. Entre por ela até o fim (e-mail, senha,")
+            print("código da empresa...). Não vou mexer na janela enquanto isso.")
+            input(">> Quando terminar de entrar, aperte ENTER aqui no terminal: ")
+            pg.goto(url, wait_until="networkidle", timeout=60000)
             if campo.count() == 0:
                 print(f"A ficha não abriu (página atual: {urlsplit(pg.url).path}). Me mande esta saída.")
                 navegador.close()
