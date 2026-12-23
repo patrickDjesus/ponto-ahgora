@@ -373,6 +373,7 @@ def api_senha_resetar(m: Matricula):
 class NovoEmail(BaseModel):
     matricula: str
     email: str
+    antigo: str | None = None      # preenchido = corrigir (só se o Ahgora ainda tiver esse)
     confirmado: bool = False
 
 
@@ -381,7 +382,10 @@ def api_email_cadastrar(e: NovoEmail):
     """Cadastra o e-mail na ficha, SÓ se ela estiver sem e-mail."""
     if not e.confirmado:
         return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Cadastro sem confirmação."}, status_code=400)
-    return _na_ficha(e.matricula, ["--email", e.email.strip()[:120]], "cadastro de e-mail")
+    extra = ["--email", e.email.strip()[:120]]
+    if e.antigo is not None:
+        extra += ["--antigo", e.antigo.strip()[:120]]
+    return _na_ficha(e.matricula, extra, "correção de e-mail" if e.antigo is not None else "cadastro de e-mail")
 
 
 @app.post("/api/arquivar-teste")

@@ -1673,8 +1673,9 @@ function maisAcoes(p, cracha, doDispositivo) {
   const resetFace = tile("Resetar face", "Mostra a foto e pede um novo cadastro", "rostoReset", () => abrirFace(p, resetFace, cracha, true));
   const senha = tile("Resetar senha", "Volta para a senha padrão", "chave", () => pedirResetSenha(p, senha));
   const app = tile("Ativar My Ahgora", "Abre a ficha no Ahgora para ligar", "app", () => abrirNoAhgora(p, app));
-  // e-mail: só aparece para quem NÃO tem (a ferramenta nunca troca um e-mail que já existe)
-  const email = p.email === "" ? tile("Cadastrar e-mail", "A ficha está sem e-mail", "email", () => pedirEmail(p, email)) : null;
+  // e-mail: cadastrar (ficha sem e-mail) ou alterar (corrigir um errado); some se não deu pra ler a ficha
+  const email = p.email === "" ? tile("Cadastrar e-mail", "A ficha está sem e-mail", "email", () => pedirEmail(p, email))
+    : p.email ? tile("Alterar e-mail", "Corrige um e-mail errado", "email", () => pedirEmail(p, email, p.email)) : null;
   return [el("div", { class: "ip-rot", textContent: "Ações do servidor" }), el("div", { class: "tiles" }, ...doDispositivo, verFace, resetFace, senha, app, ...(email ? [email] : []))];
 }
 
@@ -1720,36 +1721,38 @@ async function resetarFace(p, btn, cracha) {
 /* ---------- cadastrar e-mail (só quando a ficha está sem; mesmo motor do reset de senha) ---------- */
 const EMAIL_OK = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 function pedirEmail(p, btn, inicial = "") {
+  const alterar = !!p.email;                       // já tem e-mail: é correção
   const campo = el("input", { type: "email", class: "campo-texto", placeholder: "nome@exemplo.com", value: inicial,
     autocomplete: "off", spellcheck: false, "aria-label": "E-mail" });
   confirmar({
-    titulo: "Cadastrar e-mail",
-    conteudo: [linhaPessoa(p.nome, p.matricula), campo,
-      el("p", { class: "nota", style: "margin:0", textContent: "Vai direto para a ficha do Ahgora. A ferramenta muda só o e-mail e confere depois." })],
+    titulo: alterar ? "Alterar e-mail" : "Cadastrar e-mail",
+    conteudo: [linhaPessoa(p.nome, p.matricula), alterar ? dl(["Hoje", p.email]) : null, campo,
+      el("p", { class: "nota", style: "margin:0", textContent: "Vai direto para a ficha do Ahgora. A ferramenta muda só o e-mail e confere depois." })].filter(Boolean),
     textoOk: "Continuar", icone: "email",
     onOk: () => {
       const email = campo.value.trim();
       if (!EMAIL_OK.test(email) || email.length > 120) { toast("E-mail inválido. Confira e tente de novo."); return pedirEmail(p, btn, email); }
+      if (alterar && email.toLowerCase() === p.email.toLowerCase()) return toast("É o mesmo e-mail que já está cadastrado.");
       confirmar({
-        titulo: "Confere o e-mail?",
-        conteudo: [linhaPessoa(p.nome, p.matricula), dl(["E-mail", email])],
-        textoOk: "Sim, cadastrar", icone: "email",
-        onOk: () => cadastrarEmail(p, btn, email),
+        titulo: alterar ? "Confere a troca?" : "Confere o e-mail?",
+        conteudo: [linhaPessoa(p.nome, p.matricula), alterar ? dl(["De", p.email], ["Para", email]) : dl(["E-mail", email])],
+        textoOk: alterar ? "Sim, alterar" : "Sim, cadastrar", icone: "email",
+        onOk: () => cadastrarEmail(p, btn, email, alterar ? p.email : null),
       });
     },
   });
-  setTimeout(() => campo.focus(), 50);
+  setTimeout(() => { campo.focus(); campo.select(); }, 50);
 }
-async function cadastrarEmail(p, btn, email) {
-  carregando(btn, "Cadastrando o e-mail");
+async function cadastrarEmail(p, btn, email, antigo = null) {
+  carregando(btn, antigo ? "Alterando o e-mail" : "Cadastrando o e-mail");
   const r = await fetch("/api/email/cadastrar", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ matricula: p.matricula, email, confirmado: true }) }).then(x => x.json())
+    body: JSON.stringify({ matricula: p.matricula, email, antigo, confirmado: true }) }).then(x => x.json())
     .catch(() => ({ ok: false, erro: "A ferramenta não respondeu. Confira a ficha no Ahgora." }));
   soltar(btn);
   infoP.querySelector(".ip-aviso.forte")?.remove();
   if (!r.ok) return infoP.prepend(ipAviso(r.erro || "Não consegui cadastrar o e-mail.", "forte tremer"));
   const certo = r.conferido && !r.outros_mudaram;
-  toast(certo ? "E-mail cadastrado e conferido." : "E-mail salvo, mas a conferência estranhou algo.");
+  toast(certo ? (antigo ? "E-mail alterado e conferido." : "E-mail cadastrado e conferido.") : "E-mail salvo, mas a conferência estranhou algo.");
   p.email = email;
   buscarNome(true, p.matricula);
 }

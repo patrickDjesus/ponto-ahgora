@@ -128,7 +128,7 @@ def _esperar_login(pg, campo):
 CAMPO_EMAIL = "dados[dados][email]"
 
 
-def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o_que="o campo"):
+def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o_que="o campo", esperado=None):
     """Troca UM campo da ficha (alvo) para valor, pela página do Ahgora, com todas as travas."""
     m = ficha._matricula_ok(matricula)
     url, cli = _url_e_cliente(m)
@@ -160,6 +160,9 @@ def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o
                 return {"ja_estava": True}
             if so_se_vazio and str(antes.get(alvo) or "").strip():
                 raise Parou(f"Essa pessoa já tem {o_que} cadastrado no Ahgora. Nada foi alterado.")
+            if esperado is not None and str(antes.get(alvo) or "").strip().lower() != esperado.strip().lower():
+                raise Parou(f"{o_que.capitalize()} mudou no Ahgora desde que você pesquisou. "
+                            "Nada foi alterado: pesquise de novo e confira.")
 
             # --- daqui pra frente, nada que altera passa (só o Salvar conferido) ---
             def interceptar(rota):
@@ -280,20 +283,28 @@ def resetar(matricula):
 EMAIL_OK = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
-def cadastrar_email(matricula, email):
-    """Cadastra o e-mail SÓ se a ficha estiver sem e-mail (nunca troca um que já existe)."""
+def cadastrar_email(matricula, email, antigo=None):
+    """Sem antigo: cadastra SÓ se a ficha estiver sem e-mail.
+    Com antigo: corrige o e-mail, SÓ se o que está no Ahgora ainda for esse antigo (o que você viu na tela)."""
     email = str(email or "").strip()
     if len(email) > 120 or not EMAIL_OK.fullmatch(email):
         raise Parou("E-mail inválido. Confira e tente de novo.")
+    if antigo is not None:
+        if not str(antigo).strip():
+            raise Parou("Faltou o e-mail atual. Pesquise de novo.")
+        if str(antigo).strip().lower() == email.lower():
+            raise Parou("É o mesmo e-mail que já está cadastrado. Nada foi alterado.")
+        return _editar(matricula, CAMPO_EMAIL, email, {CAMPO_EMAIL, "akey"}, o_que="o e-mail", esperado=str(antigo))
     return _editar(matricula, CAMPO_EMAIL, email, {CAMPO_EMAIL, "akey"}, so_se_vazio=True, o_que="o e-mail")
 
 
 def main(argv=None):
-    """MATRICULA (reseta a senha)  ou  MATRICULA --email ENDERECO (cadastra o e-mail)."""
+    """MATRICULA (reseta a senha), MATRICULA --email NOVO (cadastra) ou MATRICULA --email NOVO --antigo ATUAL (corrige)."""
     argv = argv if argv is not None else sys.argv[1:]
     try:
         if len(argv) >= 3 and argv[1] == "--email":
-            r = {"ok": True, **cadastrar_email(argv[0], argv[2])}
+            antigo = argv[4] if len(argv) >= 5 and argv[3] == "--antigo" else None
+            r = {"ok": True, **cadastrar_email(argv[0], argv[2], antigo)}
         else:
             r = {"ok": True, **resetar(argv[0])}
     except Parou as erro:
