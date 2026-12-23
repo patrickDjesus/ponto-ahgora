@@ -18,9 +18,7 @@ INSTALAR (cada PC, inclusive o seu): 1 clique
 Nao precisa de Python nem de administrador.
 
 ATUALIZAR: a ferramenta avisa sozinha quando tem versão nova (botão "Atualizar agora").
-Para isso, crie o arquivo .env ao lado do PontoAhgora.exe com a chave só de leitura
-do GitHub (peça ao TI):   ATUALIZACAO_TOKEN=github_pat_...
-Sem a chave: instale a versão nova pelo zip, do mesmo jeito. Login, mensagens e logs ficam.
+Ela troca só o programa: login, mensagens e logs ficam.
 
 
 PONTO AHGORA (Windows)

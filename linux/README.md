@@ -103,6 +103,7 @@ Se o sistema estiver com "reduzir movimento" ligado, nada se mexe.
 | `entrar.py` | abre o navegador para login e salva a sessão |
 | `buscar.py`, `checar_sessao.py`, `explorar.py` | ferramentas de teste e diagnóstico |
 | `checar_senha.py` | só lê: mostra se dá para saber pela ficha se a senha ainda é a padrão (sem mostrar valores) |
+| `checar_reset.py` | TESTE SEM SALVAR: simula o reset de senha na ficha e mostra o que o Ahgora receberia (só nomes de campos) |
 
 ## Arquivos sensíveis (nunca vão pro git)
 - `.env`: configs
