@@ -1669,7 +1669,7 @@ function tile(titulo, desc, ico, onclick) {
 function maisAcoes(p, cracha, doDispositivo) {
   const verFace = tile("Ver face", "Mostra a foto cadastrada", "rosto", () => abrirFace(p, verFace, cracha, false));
   const resetFace = tile("Resetar face", "Mostra a foto e pede um novo cadastro", "rostoReset", () => abrirFace(p, resetFace, cracha, true));
-  const senha = tile("Resetar senha", "Abre a ficha no Ahgora para mudar", "chave", () => abrirNoAhgora(p, senha));
+  const senha = tile("Resetar senha", "Volta para a senha padrão", "chave", () => pedirResetSenha(p, senha));
   const app = tile("Ativar My Ahgora", "Abre a ficha no Ahgora para ligar", "app", () => abrirNoAhgora(p, app));
   return [el("div", { class: "ip-rot", textContent: "Ações do servidor" }), el("div", { class: "tiles" }, ...doDispositivo, verFace, resetFace, senha, app)];
 }
@@ -1713,6 +1713,45 @@ async function resetarFace(p, btn, cracha) {
 
 /* Senha e My Ahgora: a ferramenta só abre a ficha da pessoa no Ahgora (janela já logada).
    Quem altera e salva é você, no próprio site: nada é mudado pela ferramenta. */
+/* ---------- resetar senha (numa janela do Ahgora; a ferramenta confere antes e depois) ---------- */
+function pedirResetSenha(p, btn) {
+  if (p.senha === "padrao") return toast(`A senha de ${nomeCurto(p.nome)} já é a padrão.`);
+  confirmar({
+    titulo: "Resetar a senha do My Ahgora",
+    conteudo: [linhaPessoa(p.nome, p.matricula),
+      dl(["Senha nova", "a padrão (1234567)"], ["Hoje", p.senha === "alterada" ? "trocada pela pessoa" : "não sei"]),
+      el("p", { class: "nota", style: "margin:0", textContent: "Vai abrir uma janela do Ahgora. Se pedir login, entre por ela. Depois não mexa nela: a ferramenta troca só a senha, salva e confere." })],
+    textoOk: "Continuar", icone: "chave",
+    onOk: () => confirmar({
+      titulo: "Tem certeza que quer resetar a senha?",
+      conteudo: [linhaPessoa(p.nome, p.matricula),
+        el("p", { style: "margin:0;color:var(--tinta-2)", textContent: "A senha que a pessoa usa hoje deixa de valer. Ela vai entrar no app com 1234567." })],
+      textoOk: "Sim, resetar senha", icone: "chave", perigo: true,
+      onOk: () => resetarSenha(p, btn),
+    }),
+  });
+}
+async function resetarSenha(p, btn) {
+  carregando(btn, "Resetando: veja a janela do Ahgora");
+  toast("Abrindo o Ahgora. Se pedir login, entre pela janela.");
+  const r = await fetch("/api/senha/resetar", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ matricula: p.matricula, confirmado: true }) }).then(x => x.json())
+    .catch(() => ({ ok: false, erro: "A ferramenta não respondeu. Confira a ficha no Ahgora." }));
+  soltar(btn);
+  infoP.querySelector(".ip-aviso.forte")?.remove();
+  if (!r.ok) {
+    infoP.prepend(ipAviso(r.erro || "Não consegui resetar a senha.", "forte tremer"));
+    const abrir = botao("Abrir a ficha no navegador", "contorno", "app", () => abrirNoAhgora(p, abrir));
+    infoP.querySelector(".ip-aviso.forte").after(abrir);
+    return;
+  }
+  if (r.ja_estava) { p.senha = "padrao"; return toast(`A senha de ${nomeCurto(p.nome)} já era a padrão.`); }
+  p.senha = "padrao";
+  const certo = r.conferido_padrao && !r.outros_mudaram;
+  toast(certo ? "Senha resetada para 1234567 e conferida." : "Senha salva, mas a conferência estranhou algo.");
+  if (!certo) infoP.prepend(ipAviso("A senha foi salva, mas a conferência estranhou algo na ficha. Confira no Ahgora.", "forte"));
+  buscarNome(true, p.matricula);   // atualiza: a mensagem volta a mandar a senha padrão
+}
 async function abrirNoAhgora(p, btn) {
   carregando(btn, "Abrindo o Ahgora");
   const r = await api("/api/abrir-ficha", { matricula: p.matricula });

@@ -1,0 +1,229 @@
+"""Reseta a senha do My Ahgora para a padrão, clicando na ficha numa janela do navegador.
+
+Por que pela janela: o "Salvar" da ficha manda a ficha INTEIRA, montada pelo script da página.
+Clicando como uma pessoa, é a própria página que monta tudo; a ferramenta só confere.
+
+Travas (qualquer uma falhando = nada é salvo):
+1. A ficha aberta tem que ser da matrícula pedida e ter nome.
+2. Antes do Salvar, tudo que altera algo é barrado (envios, links, troca de página).
+3. No Salvar, o envio é EXAMINADO: só passa se a senha for a padrão e nenhum outro campo mudar.
+4. Depois, a ficha é aberta de novo e conferida (senha padrão, resto igual).
+
+Roda separado da ferramenta (como o login): python -m ahgora.reset_senha MATRICULA
+A última linha da saída é RESULTADO: {json}. Nenhum valor da ficha é impresso ou gravado.
+"""
+import json
+import re
+import sys
+import time
+from urllib.parse import parse_qsl, urlsplit
+
+from playwright.sync_api import sync_playwright
+
+from . import config, ficha
+from .cliente import ClienteAhgora
+from .sessao import abrir_navegador, novo_contexto, salvar_sessao
+
+CAMPO = ficha.CAMPO_SENHA
+MD5 = ficha.CAMPO_SENHA_MD5
+IGNORAR = {CAMPO, MD5, "akey"}          # campos que podem mudar no reset
+ESPERA_LOGIN = 5 * 60
+
+PEGAR_CAMPOS = """() => {
+  const v = {};
+  for (const e of document.querySelectorAll('input[name], select[name], textarea[name]')) {
+    if ((e.type === 'checkbox' || e.type === 'radio') && !e.checked) continue;
+    if (e.type === 'file') continue;
+    const n = e.name; v[n] = n in v ? [].concat(v[n], e.value) : e.value;
+  }
+  return v;
+}"""
+
+
+class Parou(Exception):
+    pass
+
+
+def _url(matricula):
+    try:
+        return ficha._url_da_ficha(ClienteAhgora(), matricula)
+    except Exception:
+        return f"{config.URL_BASE}/funcionarios/edita/?matric={matricula}"
+
+
+def _envio(req):
+    corpo = req.post_data or ""
+    plano = {}
+    for k, v in parse_qsl(corpo, keep_blank_values=True):
+        plano[k] = plano[k] + [v] if isinstance(plano.get(k), list) else ([plano[k], v] if k in plano else v)
+    return plano
+
+
+def _esperar_login(pg, campo):
+    """O Ahgora pediu login: a pessoa entra pela janela. Não mexemos em nada até ela terminar
+    (quando aparece o menu da ferramenta do Ahgora, fora das telas de login)."""
+    fim = time.time() + ESPERA_LOGIN
+    while time.time() < fim:
+        if campo.count():
+            return True
+        caminho = urlsplit(pg.url).path.lower()
+        na_tela_de_login = any(x in caminho for x in ("email", "login", "senha", "password", "auth", "empresa", "company"))
+        try:
+            menu = pg.locator('a[href*="/funcionarios"]').count() > 0
+        except Exception:
+            menu = False
+        if menu and not na_tela_de_login:
+            return True
+        pg.wait_for_timeout(2000)
+    return False
+
+
+def resetar(matricula):
+    m = ficha._matricula_ok(matricula)
+    url = _url(m)
+    estado = {"liberar_salvar": False, "envio_ok": None, "motivo": "", "salvou": False}
+
+    with sync_playwright() as p:
+        navegador = abrir_navegador(p, visivel=True)
+        try:
+            contexto = novo_contexto(navegador)
+            pg = contexto.new_page()
+            pg.goto(url, wait_until="networkidle", timeout=60000)
+            campo = pg.locator(f'[name="{CAMPO}"]')
+            if not campo.count():
+                print("O Ahgora pediu login: entre pela janela que abriu.", flush=True)
+                if not _esperar_login(pg, campo):
+                    raise Parou("O login não foi concluído a tempo. Nada foi alterado.")
+                salvar_sessao(contexto)          # aproveita o login novo também na ferramenta
+                pg.goto(url, wait_until="networkidle", timeout=60000)
+                if not campo.count():
+                    raise Parou("A ficha não abriu depois do login. Nada foi alterado.")
+
+            antes = pg.evaluate(PEGAR_CAMPOS)
+            if str(antes.get("dados[dados][matricula]") or "").strip() != m or not str(antes.get("dados[dados][nome]") or "").strip():
+                raise Parou("A ficha que abriu não é dessa matrícula. Nada foi alterado.")
+            if antes.get(CAMPO) == config.SENHA_PADRAO:
+                return {"ja_estava": True}
+
+            # --- daqui pra frente, nada que altera passa (só o Salvar conferido) ---
+            def interceptar(rota):
+                req = rota.request
+                caminho = urlsplit(req.url).path
+                eh_salvar = req.method == "POST" and caminho.rstrip("/").endswith("/funcionarios/edita/ajax")
+                if eh_salvar and estado["liberar_salvar"] and estado["envio_ok"] is None:
+                    envio = _envio(req)
+                    mudariam = sorted(k for k in envio if k in antes and k not in IGNORAR and envio[k] != antes[k])
+                    if envio.get(CAMPO) != config.SENHA_PADRAO:
+                        estado.update(envio_ok=False, motivo="a senha não ia como a padrão")
+                    elif str(envio.get("dados[dados][matricula]") or "") != m:
+                        estado.update(envio_ok=False, motivo="o envio era de outra matrícula")
+                    elif mudariam:
+                        estado.update(envio_ok=False, motivo=f"{len(mudariam)} outro(s) campo(s) iam mudar")
+                    else:
+                        estado["envio_ok"] = True
+                        return rota.continue_()          # ÚNICO pedido que altera algo e passa
+                    return rota.abort()
+                perigoso = (req.method not in ("GET", "HEAD", "OPTIONS")
+                            or (req.is_navigation_request() and req.frame == pg.main_frame)
+                            or re.search(r"(?i)senha|password|reset|redefin", caminho))
+                if perigoso:
+                    return rota.abort()
+                return rota.continue_()
+
+            contexto.route("**/*", interceptar)
+
+            # mostra o campo (na ficha ele fica escondido atrás de "...Alterar?")
+            if not campo.first.is_visible():
+                for sel in ["a", "button", "span", "label"]:
+                    for i in range(min(pg.locator(sel).count(), 400)):
+                        b = pg.locator(sel).nth(i)
+                        try:
+                            texto = " ".join((b.inner_text() or "").split())
+                            href = (b.get_attribute("href") or "").strip() if sel == "a" else ""
+                            if (re.search(r"(?i)senha", texto) and re.search(r"(?i)alterar", texto) and b.is_visible()
+                                    and not (href and not href.startswith(("#", "javascript")))):
+                                b.click(timeout=5000)
+                                pg.wait_for_timeout(1200)
+                        except Exception:
+                            continue
+                        if campo.first.is_visible():
+                            break
+                    if campo.first.is_visible():
+                        break
+            if not campo.first.is_visible():
+                raise Parou("Não achei onde trocar a senha nessa ficha. Nada foi alterado.")
+            campo.first.fill(config.SENHA_PADRAO, timeout=5000)
+
+            salvar = None
+            for sel in ["button", "input[type=submit]", "input[type=button]"]:
+                for i in range(pg.locator(sel).count()):
+                    b = pg.locator(sel).nth(i)
+                    texto = (b.inner_text() if sel == "button" else b.get_attribute("value") or "").strip()
+                    if re.fullmatch(r"(?i)salvar", texto) and b.is_visible():
+                        salvar = b
+                        break
+                if salvar:
+                    break
+            if salvar is None:
+                raise Parou("Não achei o botão Salvar. Nada foi alterado.")
+
+            estado["liberar_salvar"] = True
+            respostas = []
+            pg.on("response", lambda r: respostas.append(r) if r.request.method == "POST"
+                  and urlsplit(r.url).path.rstrip("/").endswith("/funcionarios/edita/ajax") else None)
+            salvar.click(timeout=10000)
+            fim = time.time() + 30
+            while time.time() < fim and (estado["envio_ok"] is None or (estado["envio_ok"] and not respostas)):
+                pg.wait_for_timeout(300)
+            if estado["envio_ok"] is False:
+                raise Parou(f"Envio barrado: {estado['motivo']}. Nada foi alterado.")
+            if estado["envio_ok"] is None:
+                raise Parou("O Salvar não enviou nada. Nada foi alterado.")
+            if not respostas:
+                raise Parou("O Ahgora não respondeu ao salvamento. Confira a ficha.")
+            r = respostas[0]
+            if r.status != 200:
+                raise Parou(f"O Ahgora não confirmou o salvamento (resposta {r.status}). Confira a ficha.")
+            try:
+                corpo = r.json()
+            except Exception:
+                corpo = {}
+            if isinstance(corpo, dict) and (corpo.get("error") is True or corpo.get("erro")):
+                raise Parou("O Ahgora recusou o salvamento. Confira a ficha.")
+            estado["salvou"] = True
+
+            # --- conferência: abre a ficha de novo (só leitura) ---
+            contexto.unroute("**/*")
+            pg.wait_for_timeout(1500)
+            pg.goto(url, wait_until="networkidle", timeout=60000)
+            depois = pg.evaluate(PEGAR_CAMPOS)
+            mudou = sorted(k for k in antes if k not in IGNORAR and antes.get(k) != depois.get(k))   # mudou ou sumiu
+            return {"ja_estava": False, "conferido_padrao": depois.get(CAMPO) == config.SENHA_PADRAO,
+                    "outros_mudaram": len(mudou)}
+        except Parou:
+            raise
+        except Exception as erro:
+            if estado["salvou"]:
+                raise Parou("A senha foi salva, mas não consegui conferir depois. Confira a ficha.") from erro
+            raise Parou(f"Algo deu errado antes de salvar ({type(erro).__name__}). Nada foi alterado.") from erro
+        finally:
+            try:
+                navegador.close()
+            except Exception:
+                pass
+
+
+def main(argv=None):
+    argv = argv if argv is not None else sys.argv[1:]
+    try:
+        r = {"ok": True, **resetar(argv[0])}
+    except Parou as erro:
+        r = {"ok": False, "erro": str(erro)}
+    except Exception as erro:
+        r = {"ok": False, "erro": f"Erro inesperado ({type(erro).__name__})."}
+    print("RESULTADO: " + json.dumps(r, ensure_ascii=False), flush=True)
+    return 0 if r["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

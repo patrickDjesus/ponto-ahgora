@@ -27,6 +27,9 @@ def main():
     if "--sem-janela" in sys.argv:      # reaberto pela atualização: a janela que já estava aberta recarrega sozinha
         import os
         os.environ["SEM_JANELA"] = "1"
+    if "--resetar" in sys.argv:          # reset de senha numa janela do navegador (chamado pela ferramenta)
+        from ahgora import reset_senha
+        sys.exit(reset_senha.main(sys.argv[sys.argv.index("--resetar") + 1:]))
     if "--entrar" in sys.argv:
         import entrar
         sys.exit(entrar.main())

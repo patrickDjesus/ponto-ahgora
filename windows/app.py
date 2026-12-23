@@ -5,7 +5,9 @@ Uso:  python app.py   (ou ./iniciar.sh)
 Só escuta em 127.0.0.1, ou seja, só o seu PC acessa (ninguém da rede).
 """
 import logging
+import json
 import os
+import re
 import subprocess
 import time
 import sys
@@ -142,7 +144,8 @@ def api_atualizacao():
     try:
         return {"ok": True, **atualizar.checar()}
     except atualizar.ErroAtualizacao as erro:
-        return JSONResponse({"ok": False, "tipo": "atualizacao", "erro": str(erro), "atual": VERSAO}, status_code=502)
+        # não é falha da ferramenta (ex.: sem internet ou sem versão publicada): responde normal, com o aviso
+        return {"ok": False, "tipo": "atualizacao", "erro": str(erro), "atual": VERSAO}
 
 
 @app.post("/api/atualizacao/aplicar")
@@ -326,6 +329,40 @@ def api_abrir_ficha(m: Matricula):
     webbrowser.open(url, new=2)
     log.info("ficha aberta no Ahgora para edição manual")
     return {"ok": True}
+
+
+_trava_reset = threading.Lock()
+
+
+@app.post("/api/senha/resetar")
+def api_senha_resetar(m: Matricula):
+    """Volta a senha do My Ahgora para a padrão, clicando na ficha numa janela do navegador
+    (ahgora/reset_senha.py: confere a ficha, examina o envio e confere de novo depois)."""
+    if not m.confirmado:
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Reset sem confirmação."}, status_code=400)
+    if not re.fullmatch(r"[0-9A-Za-z.\-/]{1,30}", m.matricula.strip()):
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Matrícula inválida."}, status_code=400)
+    if not _trava_reset.acquire(blocking=False):
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Já tem um reset de senha em andamento."}, status_code=409)
+    try:
+        comando = ([sys.executable, "--resetar", m.matricula.strip()] if getattr(sys, "frozen", False)
+                   else [sys.executable, "-m", "ahgora.reset_senha", m.matricula.strip()])
+        r = subprocess.run(comando, cwd=config.RAIZ, timeout=8 * 60, capture_output=True, text=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        linha = next((l for l in reversed(r.stdout.splitlines()) if l.startswith("RESULTADO: ")), "")
+        resultado = json.loads(linha[len("RESULTADO: "):]) if linha else {"ok": False, "erro": "O reset não respondeu."}
+    except subprocess.TimeoutExpired:
+        resultado = {"ok": False, "erro": "O reset demorou demais. Confira a ficha no Ahgora."}
+    except (ValueError, OSError):
+        resultado = {"ok": False, "erro": "O reset falhou ao iniciar."}
+    finally:
+        _trava_reset.release()
+    servico._cache_senha.pop(m.matricula.strip(), None)
+    servico.invalidar_cache()
+    log.info("reset de senha: %s", "ok" if resultado.get("ok") else "não feito")
+    if not resultado.get("ok"):
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": resultado.get("erro")}, status_code=502)
+    return resultado
 
 
 @app.post("/api/arquivar-teste")
