@@ -78,9 +78,13 @@ def main():
 
         def interceptar(rota):
             req = rota.request
-            if travado["sim"] and req.method not in ("GET", "HEAD", "OPTIONS"):
-                barrados.append(req)          # ficha aberta: NADA que altera passa, para site NENHUM
-                return rota.abort()
+            if travado["sim"]:
+                perigoso = (req.method not in ("GET", "HEAD", "OPTIONS")                 # envio de dados
+                            or (req.is_navigation_request() and req.frame == pg.main_frame)  # trocar de página
+                            or re.search(r"(?i)senha|password|reset|redefin", urlsplit(req.url).path))
+                if perigoso:
+                    barrados.append(req)      # ficha aberta: NADA que altera passa, para site NENHUM
+                    return rota.abort()
             return rota.continue_()
 
         pg = contexto.new_page()
@@ -103,6 +107,37 @@ def main():
         pg.wait_for_timeout(1500)
         antes = pg.evaluate(PEGAR_CAMPOS)
         print(f"ficha aberta: {len(antes)} campos na página")
+        md5 = ficha.CAMPO_SENHA_MD5
+        print(f"senha hoje: {'preenchida (padrão?)' if antes.get(CAMPO) else 'vazia (guardada embaralhada)'}; "
+              f"marcação de embaralhada ({md5}): {antes.get(md5, '(não existe)')!r}")
+        if not campo.first.is_visible():
+            # na ficha, o campo da senha só aparece depois de clicar em algo (ex.: "Alterar senha")
+            opcoes = []
+            for sel in ["button", "a", "label", "span", "input[type=button]", "input[type=checkbox]"]:
+                for i in range(min(pg.locator(sel).count(), 400)):
+                    b = pg.locator(sel).nth(i)
+                    try:
+                        texto = (b.get_attribute("value") if sel.startswith("input") else b.inner_text()) or ""
+                        texto = " ".join(texto.split())[:60]
+                        href = (b.get_attribute("href") or "").strip() if sel == "a" else ""
+                        leva_pra_outra_pagina = href and not href.startswith(("#", "javascript"))
+                        if re.search(r"(?i)senha|password", texto) and b.is_visible() and not leva_pra_outra_pagina:
+                            opcoes.append((sel, texto, b))
+                    except Exception:
+                        pass
+            print(f"botões/opções com 'senha' na ficha: {[f'{sel}: {t}' for sel, t, _ in opcoes] or 'nenhum'}")
+            for sel, texto, b in opcoes:
+                try:
+                    b.click(timeout=5000)
+                    pg.wait_for_timeout(1200)
+                except Exception:
+                    continue
+                if campo.first.is_visible():
+                    print(f"cliquei em '{texto}': o campo da senha apareceu")
+                    break
+            depois_clique = pg.evaluate(PEGAR_CAMPOS)
+            if depois_clique.get(md5) != antes.get(md5):
+                print(f"ao clicar, a marcação de embaralhada mudou: {antes.get(md5)!r} -> {depois_clique.get(md5)!r}")
         print(f"campo da senha: {'achado' if campo.count() else 'NÃO achado'}"
               + (f", visível: {campo.first.is_visible()}" if campo.count() else ""))
         if not campo.count():
@@ -129,13 +164,17 @@ def main():
         pg.wait_for_timeout(5000)
         navegador.close()
 
-    print(f"\npedidos de gravação que o site TENTOU mandar (todos bloqueados): {len(barrados)}")
+    print(f"\npedidos que o site TENTOU mandar (todos bloqueados): {len(barrados)}, "
+          f"da ficha: {sum('/funcionarios' in urlsplit(r.url).path for r in barrados)}")
     for req in barrados:
+        if "/funcionarios" not in urlsplit(req.url).path:
+            continue                         # estatística de uso do site (/collect etc.): não interessa
         tipo, campos = _campos_do_pedido(req)
         print(f"- {req.method} {urlsplit(req.url).path}  ({tipo}, {len(campos)} campos)")
         if not campos:
             continue
         print(f"  senha ia junto como 1234567: {'SIM' if campos.get(CAMPO) == SENHA else 'não'}")
+        print(f"  marcação de embaralhada no envio ({ficha.CAMPO_SENHA_MD5}): {campos.get(ficha.CAMPO_SENHA_MD5, '(não vai)')!r}")
         mudariam = sorted(k for k in campos if k in antes and k != CAMPO and campos[k] != antes[k])
         so_no_pedido = sorted(k for k in campos if k not in antes)
         faltando = sorted(k for k in antes if k not in campos)
