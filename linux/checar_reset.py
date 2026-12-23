@@ -107,6 +107,15 @@ def main():
         pg.wait_for_timeout(1500)
         antes = pg.evaluate(PEGAR_CAMPOS)
         print(f"ficha aberta: {len(antes)} campos na página")
+        # trava: a ficha aberta TEM que ser da matrícula pedida (nunca uma ficha vazia/de outra pessoa)
+        mat_na_ficha = str(antes.get("dados[dados][matricula]") or "").strip()
+        nome_na_ficha = str(antes.get("dados[dados][nome]") or "").strip()
+        if mat_na_ficha != m or not nome_na_ficha:
+            print("PAREI: a ficha que abriu NÃO é da matrícula pedida (ou está vazia). Nada foi feito.")
+            print("Rode de novo (se pedir login, entre e aperte ENTER: eu abro a ficha certa).")
+            navegador.close()
+            return
+        print("ficha da matrícula pedida: confere")
         md5 = ficha.CAMPO_SENHA_MD5
         print(f"senha hoje: {'preenchida (padrão?)' if antes.get(CAMPO) else 'vazia (guardada embaralhada)'}; "
               f"marcação de embaralhada ({md5}): {antes.get(md5, '(não existe)')!r}")
