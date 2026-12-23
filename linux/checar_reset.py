@@ -3,7 +3,8 @@
 Uso:  .venv/bin/python checar_reset.py MATRICULA
 
 O que faz (nada é gravado no Ahgora):
-1. Abre a ficha da pessoa num navegador escondido, já logado com a sessão da ferramenta.
+1. Abre a ficha da pessoa numa janela do navegador, já logada com a sessão da ferramenta
+   (se o Ahgora pedir login nessa janela, é só entrar por ela: o teste espera).
 2. Escreve 1234567 no campo da senha e clica em Salvar.
 3. BLOQUEIA o envio no último instante (qualquer pedido que altere algo é barrado) e
    olha o que o site ia mandar: se a senha ia junto e se mais algum campo ia mudar.
@@ -13,6 +14,7 @@ A saída mostra só NOMES de campos, nunca valores (sem CPF, sem senha). Pode ma
 import json
 import re
 import sys
+import time
 from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -68,9 +70,10 @@ def main():
     m = sys.argv[1].strip()
     url = ficha._url_da_ficha(ClienteAhgora(), m)
     barrados = []
+    travado = {"sim": False}       # só trava depois que a ficha abre (o login precisa enviar dados)
 
     with sync_playwright() as p:
-        navegador = abrir_navegador(p, visivel=False)
+        navegador = abrir_navegador(p, visivel=True)
         # se apresenta igual ao navegador em que você entrou no Ahgora (senão o site pode
         # achar que é outro computador e pedir login de novo)
         ua = config.ARQ_USER_AGENT.read_text(encoding="utf-8").strip() if config.ARQ_USER_AGENT.exists() else ""
@@ -81,24 +84,39 @@ def main():
 
         def interceptar(rota):
             req = rota.request
-            if req.method not in ("GET", "HEAD", "OPTIONS"):
-                barrados.append(req)          # NADA que altera passa, para site NENHUM
+            if travado["sim"] and req.method not in ("GET", "HEAD", "OPTIONS"):
+                barrados.append(req)          # ficha aberta: NADA que altera passa, para site NENHUM
                 return rota.abort()
             return rota.continue_()
 
         contexto.route("**/*", interceptar)
         pg = contexto.new_page()
         pg.goto(url, wait_until="networkidle", timeout=60000)
-        caminho_final = urlsplit(pg.url).path
-        campo_senha_login = pg.locator("input[type=password]").count()
-        print(f"página aberta: {caminho_final} (login pedido: {'sim' if campo_senha_login else 'não'})")
-        if pg.locator(f'[name="{CAMPO}"]').count() == 0 and (campo_senha_login or "login" in caminho_final.lower()):
-            print("O navegador escondido caiu na tela de login (o login da ferramenta não passou pra ele).")
-            print("Me mande esta saída: vou ver outro jeito de passar o login.")
-            return
+        print(f"página aberta: {urlsplit(pg.url).path}")
+        campo = pg.locator(f'[name="{CAMPO}"]')
+        if campo.count() == 0:
+            print("O Ahgora pediu login nessa janela. Entre por ela (e-mail e senha); espero até 3 minutos.")
+            fim = time.time() + 180
+            ultima_ida = 0.0
+            while time.time() < fim and campo.count() == 0:
+                caminho = urlsplit(pg.url).path.lower()
+                fora_do_login = not any(x in caminho for x in ("email", "login", "senha", "password", "auth"))
+                if fora_do_login and time.time() - ultima_ida > 10:   # entrou: volta para a ficha
+                    ultima_ida = time.time()
+                    try:
+                        pg.goto(url, wait_until="networkidle", timeout=60000)
+                    except Exception:
+                        pass
+                pg.wait_for_timeout(2000)
+            if campo.count() == 0:
+                print(f"A ficha não abriu (página atual: {urlsplit(pg.url).path}). Me mande esta saída.")
+                navegador.close()
+                return
+            print("login ok, ficha aberta")
+        travado["sim"] = True
+        pg.wait_for_timeout(1500)
         antes = pg.evaluate(PEGAR_CAMPOS)
         print(f"ficha aberta: {len(antes)} campos na página")
-        campo = pg.locator(f'[name="{CAMPO}"]')
         print(f"campo da senha: {'achado' if campo.count() else 'NÃO achado'}"
               + (f", visível: {campo.first.is_visible()}" if campo.count() else ""))
         if not campo.count():
