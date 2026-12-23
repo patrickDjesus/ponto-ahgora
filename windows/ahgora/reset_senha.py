@@ -44,6 +44,22 @@ class Parou(Exception):
     pass
 
 
+def _mesmo(a, b):
+    """Igual de verdade? Ignora só formatação (pontos, traços, barras, espaços): a página pode
+    mostrar 000.000.000-00 e mandar 00000000000. Números e letras têm que ser os mesmos."""
+    if isinstance(a, list) or isinstance(b, list):
+        a, b = a if isinstance(a, list) else [a], b if isinstance(b, list) else [b]
+        return len(a) == len(b) and all(_mesmo(x, y) for x, y in zip(a, b))
+    limpa = lambda v: re.sub(r"[^0-9A-Za-zÀ-ÿ]", "", str(v or "")).lower()
+    return limpa(a) == limpa(b)
+
+
+def _nomes(campos):
+    """Só o nome curto do campo (ex.: dados[dados][cpf] -> cpf). Nunca o valor."""
+    curto = lambda k: ([x for x in re.findall(r"\[([^\]]*)\]", k) if x] or [k])[-1]
+    return ", ".join(curto(k) for k in campos[:8])
+
+
 def _url_e_cliente(matricula):
     cli = None
     try:
@@ -146,13 +162,13 @@ def resetar(matricula):
                 eh_salvar = req.method == "POST" and caminho.rstrip("/").endswith("/funcionarios/edita/ajax")
                 if eh_salvar and estado["liberar_salvar"] and estado["envio_ok"] is None:
                     envio = _envio(req)
-                    mudariam = sorted(k for k in envio if k in antes and k not in IGNORAR and envio[k] != antes[k])
+                    mudariam = sorted(k for k in envio if k in antes and k not in IGNORAR and not _mesmo(envio[k], antes[k]))
                     if envio.get(CAMPO) != config.SENHA_PADRAO:
                         estado.update(envio_ok=False, motivo="a senha não ia como a padrão")
                     elif str(envio.get("dados[dados][matricula]") or "") != m:
                         estado.update(envio_ok=False, motivo="o envio era de outra matrícula")
                     elif mudariam:
-                        estado.update(envio_ok=False, motivo=f"{len(mudariam)} outro(s) campo(s) iam mudar")
+                        estado.update(envio_ok=False, motivo=f"{len(mudariam)} outro(s) campo(s) iam mudar ({_nomes(mudariam)})")
                     else:
                         estado["envio_ok"] = True
                         return rota.continue_()          # ÚNICO pedido que altera algo e passa
@@ -231,9 +247,9 @@ def resetar(matricula):
             pg.wait_for_timeout(1500)
             pg.goto(url, wait_until="networkidle", timeout=60000)
             depois = pg.evaluate(PEGAR_CAMPOS)
-            mudou = sorted(k for k in antes if k not in IGNORAR and antes.get(k) != depois.get(k))   # mudou ou sumiu
+            mudou = sorted(k for k in antes if k not in IGNORAR and not _mesmo(antes.get(k), depois.get(k)))   # mudou ou sumiu
             return {"ja_estava": False, "conferido_padrao": depois.get(CAMPO) == config.SENHA_PADRAO,
-                    "outros_mudaram": len(mudou)}
+                    "outros_mudaram": len(mudou), "campos_mudaram": _nomes(mudou)}
         except Parou:
             raise
         except Exception as erro:
