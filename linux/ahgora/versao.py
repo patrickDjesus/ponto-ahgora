@@ -1,3 +1,3 @@
-# Versão desta cópia da ferramenta. Ao publicar uma versão nova no GitHub, aumente aqui
-# e crie a tag igual (ex.: VERSAO = "1.1.0" -> tag v1.1.0). O GitHub confere as duas.
+# Versão desta cópia da ferramenta. Mudou este número (aqui E na outra pasta) e enviou pro
+# main: o GitHub monta e publica a versão sozinho, e as ferramentas instaladas avisam.
 VERSAO = "1.0.2"
