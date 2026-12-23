@@ -94,6 +94,7 @@ def resetar_face(cliente, matricula):
 # ============================== SENHA ==============================
 CAMPO_SENHA = "dados[dados][cod_cracha]"          # senha do My Ahgora (texto puro enquanto for a padrão)
 CAMPO_SENHA_MD5 = "dados[dados][cod_cracha_md5]"  # aparece quando a pessoa trocou (fica guardada embaralhada)
+CAMPO_EMAIL = "dados[dados][email]"
 
 
 class _CamposSenha(HTMLParser):
@@ -103,27 +104,30 @@ class _CamposSenha(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if tag == "input" and a.get("name") in (CAMPO_SENHA, CAMPO_SENHA_MD5) and a.get("name") not in self.valores:
+        if tag == "input" and a.get("name") in (CAMPO_SENHA, CAMPO_SENHA_MD5, CAMPO_EMAIL) and a.get("name") not in self.valores:
             self.valores[a["name"]] = (a.get("value") or "").strip()
 
 
-def senha_status(cliente, matricula):
-    """'padrao' (ainda é a senha padrão), 'alterada' (a pessoa já trocou) ou None (não deu pra saber).
-    Só LÊ a ficha. O valor do campo é comparado e jogado fora na hora: nunca é guardado nem registrado."""
+def dados_basicos(cliente, matricula):
+    """Lê a ficha (só leitura) e devolve {"senha": 'padrao'|'alterada'|None, "email": str|None}.
+    A senha é comparada e jogada fora na hora: nunca é guardada nem registrada.
+    O e-mail vai só para a tela (memória); nunca para log ou arquivo."""
     m = _matricula_ok(matricula)
     r = cliente.http.get(_url_da_ficha(cliente, m), timeout=20)
     if r.status_code != 200:
-        return None
+        return {"senha": None, "email": None}
     p = _CamposSenha()
     p.feed(r.text)
     senha, embaralhada = p.valores.get(CAMPO_SENHA), p.valores.get(CAMPO_SENHA_MD5)
     if senha is None:
-        return None                          # não é a ficha (ex.: caiu no login)
-    if senha == config.SENHA_PADRAO:
-        return "padrao"
-    if senha or embaralhada:
-        return "alterada"
-    return None
+        return {"senha": None, "email": None}            # não é a ficha (ex.: caiu no login)
+    status = "padrao" if senha == config.SENHA_PADRAO else "alterada" if (senha or embaralhada) else None
+    return {"senha": status, "email": p.valores.get(CAMPO_EMAIL, "")}
+
+
+def senha_status(cliente, matricula):
+    """'padrao' (ainda é a senha padrão), 'alterada' (a pessoa já trocou) ou None (não deu pra saber)."""
+    return dados_basicos(cliente, matricula)["senha"]
 
 
 # ============================== FICHA ==============================

@@ -1,4 +1,4 @@
-"""Reseta a senha do My Ahgora para a padrão, clicando na ficha numa janela do navegador.
+"""Troca UM campo da ficha do Ahgora pela própria página (reset de senha, cadastro de e-mail).
 
 Por que pela janela: o "Salvar" da ficha manda a ficha INTEIRA, montada pelo script da página.
 Clicando como uma pessoa, é a própria página que monta tudo; a ferramenta só confere.
@@ -125,7 +125,11 @@ def _esperar_login(pg, campo):
     return False
 
 
-def resetar(matricula):
+CAMPO_EMAIL = "dados[dados][email]"
+
+
+def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o_que="o campo"):
+    """Troca UM campo da ficha (alvo) para valor, pela página do Ahgora, com todas as travas."""
     m = ficha._matricula_ok(matricula)
     url, cli = _url_e_cliente(m)
     estado = {"liberar_salvar": False, "envio_ok": None, "motivo": "", "salvou": False}
@@ -133,12 +137,12 @@ def resetar(matricula):
     with sync_playwright() as p:
         # 1º sem janela, com o login da ferramenta; só se o Ahgora pedir login abre a janela
         navegador, contexto, pg = _abrir(p, url, _sessao_viva(cli), visivel=False)
-        campo = pg.locator(f'[name="{CAMPO}"]')
+        campo = pg.locator(f'[name="{alvo}"]')
         if not campo.count():
             navegador.close()
             print("O Ahgora pediu login: abrindo a janela.", flush=True)
             navegador, contexto, pg = _abrir(p, url, _sessao_viva(cli), visivel=True)
-            campo = pg.locator(f'[name="{CAMPO}"]')
+            campo = pg.locator(f'[name="{alvo}"]')
         try:
             if not campo.count():
                 print("O Ahgora pediu login: entre pela janela que abriu.", flush=True)
@@ -152,8 +156,10 @@ def resetar(matricula):
             antes = pg.evaluate(PEGAR_CAMPOS)
             if str(antes.get("dados[dados][matricula]") or "").strip() != m or not str(antes.get("dados[dados][nome]") or "").strip():
                 raise Parou("A ficha que abriu não é dessa matrícula. Nada foi alterado.")
-            if antes.get(CAMPO) == config.SENHA_PADRAO:
+            if antes.get(alvo) == valor:
                 return {"ja_estava": True}
+            if so_se_vazio and str(antes.get(alvo) or "").strip():
+                raise Parou(f"Essa pessoa já tem {o_que} cadastrado no Ahgora. Nada foi alterado.")
 
             # --- daqui pra frente, nada que altera passa (só o Salvar conferido) ---
             def interceptar(rota):
@@ -162,9 +168,9 @@ def resetar(matricula):
                 eh_salvar = req.method == "POST" and caminho.rstrip("/").endswith("/funcionarios/edita/ajax")
                 if eh_salvar and estado["liberar_salvar"] and estado["envio_ok"] is None:
                     envio = _envio(req)
-                    mudariam = sorted(k for k in envio if k in antes and k not in IGNORAR and not _mesmo(envio[k], antes[k]))
-                    if envio.get(CAMPO) != config.SENHA_PADRAO:
-                        estado.update(envio_ok=False, motivo="a senha não ia como a padrão")
+                    mudariam = sorted(k for k in envio if k in antes and k not in ignorar and not _mesmo(envio[k], antes[k]))
+                    if envio.get(alvo) != valor:
+                        estado.update(envio_ok=False, motivo=f"{o_que} não ia com o valor pedido")
                     elif str(envio.get("dados[dados][matricula]") or "") != m:
                         estado.update(envio_ok=False, motivo="o envio era de outra matrícula")
                     elif mudariam:
@@ -182,8 +188,8 @@ def resetar(matricula):
 
             contexto.route("**/*", interceptar)
 
-            # mostra o campo (na ficha ele fica escondido atrás de "...Alterar?")
-            if not campo.first.is_visible():
+            # mostra o campo (a senha fica escondida atrás de "...Alterar?")
+            if revelar and not campo.first.is_visible():
                 for sel in ["a", "button", "span", "label"]:
                     for i in range(min(pg.locator(sel).count(), 400)):
                         b = pg.locator(sel).nth(i)
@@ -201,8 +207,8 @@ def resetar(matricula):
                     if campo.first.is_visible():
                         break
             if not campo.first.is_visible():
-                raise Parou("Não achei onde trocar a senha nessa ficha. Nada foi alterado.")
-            campo.first.fill(config.SENHA_PADRAO, timeout=5000)
+                raise Parou(f"Não achei onde trocar {o_que} nessa ficha. Nada foi alterado.")
+            campo.first.fill(valor, timeout=5000)
 
             salvar = None
             for sel in ["button", "input[type=submit]", "input[type=button]"]:
@@ -247,14 +253,14 @@ def resetar(matricula):
             pg.wait_for_timeout(1500)
             pg.goto(url, wait_until="networkidle", timeout=60000)
             depois = pg.evaluate(PEGAR_CAMPOS)
-            mudou = sorted(k for k in antes if k not in IGNORAR and not _mesmo(antes.get(k), depois.get(k)))   # mudou ou sumiu
-            return {"ja_estava": False, "conferido_padrao": depois.get(CAMPO) == config.SENHA_PADRAO,
+            mudou = sorted(k for k in antes if k not in ignorar and not _mesmo(antes.get(k), depois.get(k)))   # mudou ou sumiu
+            return {"ja_estava": False, "conferido": depois.get(alvo) == valor,
                     "outros_mudaram": len(mudou), "campos_mudaram": _nomes(mudou)}
         except Parou:
             raise
         except Exception as erro:
             if estado["salvou"]:
-                raise Parou("A senha foi salva, mas não consegui conferir depois. Confira a ficha.") from erro
+                raise Parou(f"{o_que.capitalize()} foi salvo, mas não consegui conferir depois. Confira a ficha.") from erro
             raise Parou(f"Algo deu errado antes de salvar ({type(erro).__name__}). Nada foi alterado.") from erro
         finally:
             try:
@@ -263,10 +269,33 @@ def resetar(matricula):
                 pass
 
 
+def resetar(matricula):
+    """Senha do My Ahgora de volta para a padrão."""
+    r = _editar(matricula, CAMPO, config.SENHA_PADRAO, IGNORAR, revelar=True, o_que="a senha")
+    if "conferido" in r:
+        r["conferido_padrao"] = r.pop("conferido")
+    return r
+
+
+EMAIL_OK = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
+def cadastrar_email(matricula, email):
+    """Cadastra o e-mail SÓ se a ficha estiver sem e-mail (nunca troca um que já existe)."""
+    email = str(email or "").strip()
+    if len(email) > 120 or not EMAIL_OK.fullmatch(email):
+        raise Parou("E-mail inválido. Confira e tente de novo.")
+    return _editar(matricula, CAMPO_EMAIL, email, {CAMPO_EMAIL, "akey"}, so_se_vazio=True, o_que="o e-mail")
+
+
 def main(argv=None):
+    """MATRICULA (reseta a senha)  ou  MATRICULA --email ENDERECO (cadastra o e-mail)."""
     argv = argv if argv is not None else sys.argv[1:]
     try:
-        r = {"ok": True, **resetar(argv[0])}
+        if len(argv) >= 3 and argv[1] == "--email":
+            r = {"ok": True, **cadastrar_email(argv[0], argv[2])}
+        else:
+            r = {"ok": True, **resetar(argv[0])}
     except Parou as erro:
         r = {"ok": False, "erro": str(erro)}
     except Exception as erro:

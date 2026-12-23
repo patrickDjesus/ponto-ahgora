@@ -53,21 +53,25 @@ def invalidar_cache():
 
 SENHA_SEGUNDOS = 180
 MAX_SENHAS_POR_BUSCA = 6
-_cache_senha = {}   # matrícula -> (quando, 'padrao' | 'alterada' | None). Só a SITUAÇÃO, nunca a senha.
+_cache_senha = {}   # matrícula -> (quando, {"senha": situação, "email": ...}). Nunca a senha em si.
 
 
-def _senha(matricula, forcar=False):
-    """Se a pessoa ainda usa a senha padrão. Erro aqui nunca atrapalha a busca: vira None."""
+def _ficha_basica(matricula, forcar=False):
+    """Situação da senha e e-mail (só memória). Erro aqui nunca atrapalha a busca."""
     guardado = _cache_senha.get(matricula)
     if guardado and not forcar and time.time() - guardado[0] < SENHA_SEGUNDOS:
         return guardado[1]
     try:
-        status = _ficha.senha_status(_cli(), matricula)
+        dados = _ficha.dados_basicos(_cli(), matricula)
     except Exception as erro:  # noqa: BLE001 - qualquer falha: mensagem sai como sempre saiu
-        log.warning("senha: não consegui conferir (%s)", type(erro).__name__)
-        return None
-    _cache_senha[matricula] = (time.time(), status)
-    return status
+        log.warning("ficha: não consegui ler senha/e-mail (%s)", type(erro).__name__)
+        return {"senha": None, "email": None}
+    _cache_senha[matricula] = (time.time(), dados)
+    return dados
+
+
+def _senha(matricula, forcar=False):
+    return _ficha_basica(matricula, forcar)["senha"]
 
 
 def _listas(forcar=False):
@@ -154,7 +158,7 @@ def iphone_ajustado(reg):
     return reg.get("only_with_location") is True and reg.get("auto_timezone") is False
 
 
-def _pessoa(f, dispositivos, exato, detalhes, senha=None):
+def _pessoa(f, dispositivos, exato, detalhes, senha=None, email=None):
     existentes = []
     for item in dispositivos_confirmados(None, f, dispositivos, detalhes):
         d, chave = item["disp"], item["chave"]
@@ -167,7 +171,8 @@ def _pessoa(f, dispositivos, exato, detalhes, senha=None):
             "iphone_ok": item["iphone_ok"],
             "mensagem": mensagens.dispositivo_criado(f.matricula, chave, senha) if chave else "",
         })
-    return {"nome": f.nome, "matricula": f.matricula, "exato": exato, "dispositivos": existentes, "senha": senha}
+    return {"nome": f.nome, "matricula": f.matricula, "exato": exato, "dispositivos": existentes,
+            "senha": senha, "email": email}
 
 
 _PARTICULAS = {"da", "de", "do", "das", "dos", "e", "di", "du"}
@@ -220,15 +225,16 @@ def pesquisar(nome, atualizar=False):
         log.info("busca: nada encontrado (%.1fs)", time.time() - inicio)
         return {"situacao": "nao_encontrado", "mensagem": mensagens.nao_encontrado()}
 
-    # senha (padrão ou já trocada) de quem tem dispositivo: corre AO MESMO TEMPO que os detalhes
-    com_disp = [f for f in exatos + parecidos if dispositivos_de(f, dispositivos)][:MAX_SENHAS_POR_BUSCA]
-    senhas = {f.matricula: _pool.submit(_senha, f.matricula, atualizar) for f in com_disp}
+    # senha (padrão ou já trocada) e e-mail, lidos da ficha: correm AO MESMO TEMPO que os detalhes
+    lidos = (exatos + parecidos)[:MAX_SENHAS_POR_BUSCA]
+    fichas = {f.matricula: _pool.submit(_ficha_basica, f.matricula, atualizar) for f in lidos}
     # detalhes de TODOS os candidatos de uma vez, em paralelo
     todos = [d.identity for f in exatos + parecidos for d in dispositivos_de(f, dispositivos)]
     detalhes = _detalhes(todos, forcar=atualizar)
-    senha = {m: fut.result() for m, fut in senhas.items()}
-    pessoas = ([_pessoa(f, dispositivos, True, detalhes, senha.get(f.matricula)) for f in exatos]
-               + [_pessoa(f, dispositivos, False, detalhes, senha.get(f.matricula)) for f in parecidos])
+    basico = {m: fut.result() for m, fut in fichas.items()}
+    vazio = {"senha": None, "email": None}
+    pessoas = ([_pessoa(f, dispositivos, True, detalhes, **basico.get(f.matricula, vazio)) for f in exatos]
+               + [_pessoa(f, dispositivos, False, detalhes, **basico.get(f.matricula, vazio)) for f in parecidos])
     log.info("busca: %d exato(s), %d parecido(s) (%.1fs)", len(exatos), len(parecidos), time.time() - inicio)
     situacao = "unico" if len(exatos) == 1 and not parecidos else "opcoes"
     return {"situacao": situacao, "pessoas": pessoas}

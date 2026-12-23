@@ -331,38 +331,57 @@ def api_abrir_ficha(m: Matricula):
     return {"ok": True}
 
 
-_trava_reset = threading.Lock()
+_trava_ficha = threading.Lock()
+
+
+def _na_ficha(m, extra, o_que):
+    """Roda ahgora/reset_senha.py (troca UM campo da ficha pela página, com travas) e devolve o resultado."""
+    matricula = m.strip()
+    if not re.fullmatch(r"[0-9A-Za-z.\-/]{1,30}", matricula):
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Matrícula inválida."}, status_code=400)
+    if not _trava_ficha.acquire(blocking=False):
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Já tem uma alteração de ficha em andamento."}, status_code=409)
+    try:
+        comando = ([sys.executable, "--resetar", matricula, *extra] if getattr(sys, "frozen", False)
+                   else [sys.executable, "-m", "ahgora.reset_senha", matricula, *extra])
+        r = subprocess.run(comando, cwd=config.RAIZ, timeout=8 * 60, capture_output=True, text=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        linha = next((l for l in reversed(r.stdout.splitlines()) if l.startswith("RESULTADO: ")), "")
+        resultado = json.loads(linha[len("RESULTADO: "):]) if linha else {"ok": False, "erro": "Não respondeu."}
+    except subprocess.TimeoutExpired:
+        resultado = {"ok": False, "erro": "Demorou demais. Confira a ficha no Ahgora."}
+    except (ValueError, OSError):
+        resultado = {"ok": False, "erro": "Falhou ao iniciar."}
+    finally:
+        _trava_ficha.release()
+    servico._cache_senha.pop(matricula, None)
+    servico.invalidar_cache()
+    log.info("%s: %s", o_que, "ok" if resultado.get("ok") else "não feito")
+    if not resultado.get("ok"):
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": resultado.get("erro")}, status_code=502)
+    return resultado
 
 
 @app.post("/api/senha/resetar")
 def api_senha_resetar(m: Matricula):
-    """Volta a senha do My Ahgora para a padrão, clicando na ficha numa janela do navegador
-    (ahgora/reset_senha.py: confere a ficha, examina o envio e confere de novo depois)."""
+    """Volta a senha do My Ahgora para a padrão (pela página da ficha, com travas e conferência)."""
     if not m.confirmado:
         return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Reset sem confirmação."}, status_code=400)
-    if not re.fullmatch(r"[0-9A-Za-z.\-/]{1,30}", m.matricula.strip()):
-        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Matrícula inválida."}, status_code=400)
-    if not _trava_reset.acquire(blocking=False):
-        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Já tem um reset de senha em andamento."}, status_code=409)
-    try:
-        comando = ([sys.executable, "--resetar", m.matricula.strip()] if getattr(sys, "frozen", False)
-                   else [sys.executable, "-m", "ahgora.reset_senha", m.matricula.strip()])
-        r = subprocess.run(comando, cwd=config.RAIZ, timeout=8 * 60, capture_output=True, text=True,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        linha = next((l for l in reversed(r.stdout.splitlines()) if l.startswith("RESULTADO: ")), "")
-        resultado = json.loads(linha[len("RESULTADO: "):]) if linha else {"ok": False, "erro": "O reset não respondeu."}
-    except subprocess.TimeoutExpired:
-        resultado = {"ok": False, "erro": "O reset demorou demais. Confira a ficha no Ahgora."}
-    except (ValueError, OSError):
-        resultado = {"ok": False, "erro": "O reset falhou ao iniciar."}
-    finally:
-        _trava_reset.release()
-    servico._cache_senha.pop(m.matricula.strip(), None)
-    servico.invalidar_cache()
-    log.info("reset de senha: %s", "ok" if resultado.get("ok") else "não feito")
-    if not resultado.get("ok"):
-        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": resultado.get("erro")}, status_code=502)
-    return resultado
+    return _na_ficha(m.matricula, [], "reset de senha")
+
+
+class NovoEmail(BaseModel):
+    matricula: str
+    email: str
+    confirmado: bool = False
+
+
+@app.post("/api/email/cadastrar")
+def api_email_cadastrar(e: NovoEmail):
+    """Cadastra o e-mail na ficha, SÓ se ela estiver sem e-mail."""
+    if not e.confirmado:
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Cadastro sem confirmação."}, status_code=400)
+    return _na_ficha(e.matricula, ["--email", e.email.strip()[:120]], "cadastro de e-mail")
 
 
 @app.post("/api/arquivar-teste")

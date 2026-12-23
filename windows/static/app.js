@@ -593,7 +593,7 @@ function desenharInfoPessoa(p, cracha) {
   if (!d) {
     const criarBtn = botao(info.modo_teste ? "Novo teste" : "Novo dispositivo", "branco", "criar", () => pedirCriacao(p, cracha, false));
     por(ipTitulo("Sem dispositivo"), ipSub("Ainda não tem Meu Registro de Ponto."),
-      ipDl(["Nome no Ahgora", info.modo_teste ? info.nome_teste : p.nome], ["Tipo", "Meu Registro de Ponto"]),
+      ipDl(["Nome no Ahgora", info.modo_teste ? info.nome_teste : p.nome], ["Tipo", "Meu Registro de Ponto"], p.email === "" ? ["E-mail", "não cadastrado"] : p.email ? ["E-mail", p.email, true] : null),
       parecido, el("div", { class: "ip-acoes" }, criarBtn), ...maisAcoes(p, cracha, []), voltar);
     return;
   }
@@ -606,6 +606,7 @@ function desenharInfoPessoa(p, cracha) {
   por(ipTitulo(titulo), ipSub(sub),
     ipDl(["Dispositivo", d.rotulo, true], d.identity ? ["iPhone", d.iphone_ok ? "Ajustado" : "Não ajustado"] : null,
       p.senha === "alterada" ? ["Senha", "Já trocada (a mensagem não manda a padrão)"] : p.senha === "padrao" ? ["Senha", "Ainda é a padrão"] : null,
+      p.email === "" ? ["E-mail", "não cadastrado"] : p.email ? ["E-mail", p.email, true] : null,
       p.dispositivos.length > 1 ? ["Outros", `mais ${p.dispositivos.length - 1}`] : null),
     parecido, acoes, ...maisAcoes(p, cracha, doDispositivo));
   if (p._testeId) acoes.append(botaoArquivarTeste(p._testeId));
@@ -1656,6 +1657,7 @@ iniciarMovimento();
 Object.assign(SVG, {
   rosto: '<svg viewBox="0 0 24 24"><circle class="t" cx="12" cy="12" r="6.6" fill="currentColor"/><circle cx="9.7" cy="10.6" r="1.1" fill="currentColor"/><circle cx="14.3" cy="10.6" r="1.1" fill="currentColor"/><path d="M9.5 13.9a3.4 3.4 0 0 0 5 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="cantos" d="M3 7.5V5.2A2.2 2.2 0 0 1 5.2 3h2.3M16.5 3h2.3A2.2 2.2 0 0 1 21 5.2v2.3M21 16.5v2.3a2.2 2.2 0 0 1-2.2 2.2h-2.3M7.5 21H5.2A2.2 2.2 0 0 1 3 18.8v-2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   rostoReset: '<svg viewBox="0 0 24 24"><circle class="t" cx="10.5" cy="11" r="6.6" fill="currentColor"/><circle cx="8.3" cy="9.8" r="1.1" fill="currentColor"/><circle cx="12.7" cy="9.8" r="1.1" fill="currentColor"/><path d="M8.2 13a3.2 3.2 0 0 0 4.6 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><g class="giro"><circle cx="17.5" cy="17.5" r="5" style="fill:var(--sinal)"/><path d="M19.6 16.1a2.5 2.5 0 1 0 .3 2.2" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/><path d="M20.3 14.6v1.9h-1.9" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>',
+  email: '<svg viewBox="0 0 24 24"><rect class="t" x="2.5" y="5" width="19" height="14" rx="2.6" fill="currentColor"/><path d="M3.6 7.2 12 13l8.4-5.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   chave: '<svg viewBox="0 0 24 24"><g class="chave-gira"><circle class="t" cx="8" cy="12" r="5.2" fill="currentColor"/><circle cx="8" cy="12" r="2.1" style="fill:var(--cor-btn,#2335F0)"/><rect x="11.8" y="10.9" width="10" height="2.3" rx="1.15" fill="currentColor"/><rect x="17.2" y="12" width="2.2" height="4.2" rx="1.1" fill="currentColor"/><rect x="20" y="12" width="1.9" height="3.2" rx=".95" fill="currentColor"/></g></svg>',
   app: '<svg viewBox="0 0 24 24"><rect class="t" x="4" y="2.5" width="11.5" height="19" rx="3" fill="currentColor"/><rect x="7.5" y="17.4" width="4.5" height="1.7" rx=".85" fill="currentColor"/><g class="pino"><circle cx="17.6" cy="7.4" r="4.6" style="fill:var(--sinal)"/><path d="M15.6 7.5l1.4 1.4 2.7-2.8" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g></svg>',
 });
@@ -1671,7 +1673,9 @@ function maisAcoes(p, cracha, doDispositivo) {
   const resetFace = tile("Resetar face", "Mostra a foto e pede um novo cadastro", "rostoReset", () => abrirFace(p, resetFace, cracha, true));
   const senha = tile("Resetar senha", "Volta para a senha padrão", "chave", () => pedirResetSenha(p, senha));
   const app = tile("Ativar My Ahgora", "Abre a ficha no Ahgora para ligar", "app", () => abrirNoAhgora(p, app));
-  return [el("div", { class: "ip-rot", textContent: "Ações do servidor" }), el("div", { class: "tiles" }, ...doDispositivo, verFace, resetFace, senha, app)];
+  // e-mail: só aparece para quem NÃO tem (a ferramenta nunca troca um e-mail que já existe)
+  const email = p.email === "" ? tile("Cadastrar e-mail", "A ficha está sem e-mail", "email", () => pedirEmail(p, email)) : null;
+  return [el("div", { class: "ip-rot", textContent: "Ações do servidor" }), el("div", { class: "tiles" }, ...doDispositivo, verFace, resetFace, senha, app, ...(email ? [email] : []))];
 }
 
 async function abrirFace(p, btn, cracha, paraResetar) {
@@ -1713,6 +1717,43 @@ async function resetarFace(p, btn, cracha) {
 
 /* Senha e My Ahgora: a ferramenta só abre a ficha da pessoa no Ahgora (janela já logada).
    Quem altera e salva é você, no próprio site: nada é mudado pela ferramenta. */
+/* ---------- cadastrar e-mail (só quando a ficha está sem; mesmo motor do reset de senha) ---------- */
+const EMAIL_OK = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+function pedirEmail(p, btn, inicial = "") {
+  const campo = el("input", { type: "email", class: "campo-texto", placeholder: "nome@exemplo.com", value: inicial,
+    autocomplete: "off", spellcheck: false, "aria-label": "E-mail" });
+  confirmar({
+    titulo: "Cadastrar e-mail",
+    conteudo: [linhaPessoa(p.nome, p.matricula), campo,
+      el("p", { class: "nota", style: "margin:0", textContent: "Vai direto para a ficha do Ahgora. A ferramenta muda só o e-mail e confere depois." })],
+    textoOk: "Continuar", icone: "email",
+    onOk: () => {
+      const email = campo.value.trim();
+      if (!EMAIL_OK.test(email) || email.length > 120) { toast("E-mail inválido. Confira e tente de novo."); return pedirEmail(p, btn, email); }
+      confirmar({
+        titulo: "Confere o e-mail?",
+        conteudo: [linhaPessoa(p.nome, p.matricula), dl(["E-mail", email])],
+        textoOk: "Sim, cadastrar", icone: "email",
+        onOk: () => cadastrarEmail(p, btn, email),
+      });
+    },
+  });
+  setTimeout(() => campo.focus(), 50);
+}
+async function cadastrarEmail(p, btn, email) {
+  carregando(btn, "Cadastrando o e-mail");
+  const r = await fetch("/api/email/cadastrar", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ matricula: p.matricula, email, confirmado: true }) }).then(x => x.json())
+    .catch(() => ({ ok: false, erro: "A ferramenta não respondeu. Confira a ficha no Ahgora." }));
+  soltar(btn);
+  infoP.querySelector(".ip-aviso.forte")?.remove();
+  if (!r.ok) return infoP.prepend(ipAviso(r.erro || "Não consegui cadastrar o e-mail.", "forte tremer"));
+  const certo = r.conferido && !r.outros_mudaram;
+  toast(certo ? "E-mail cadastrado e conferido." : "E-mail salvo, mas a conferência estranhou algo.");
+  p.email = email;
+  buscarNome(true, p.matricula);
+}
+
 /* ---------- resetar senha (numa janela do Ahgora; a ferramenta confere antes e depois) ---------- */
 function pedirResetSenha(p, btn) {
   if (p.senha === "padrao") return toast(`A senha de ${nomeCurto(p.nome)} já é a padrão.`);
