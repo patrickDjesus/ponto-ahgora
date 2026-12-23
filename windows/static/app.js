@@ -584,9 +584,9 @@ function desenharInfoPessoa(p, cracha) {
   const parecido = !p.exato ? ipAviso("Nome parecido com o que você digitou. Confira antes de mandar.", "ambar") : null;
 
   if (p.sem_app) {
-    const ativar = botao("Ativar My Ahgora", "branco", "app", () => abrirNoAhgora(p, ativar));
+    const ativar = botao("Ativar My Ahgora", "branco", "app", () => pedirAtivarApp(p, ativar));
     const denovo = botao("Pesquisar de novo", "contorno", "girar", () => buscarNome(true));
-    por(ipTitulo("My Ahgora desligado"), ipSub("Está em Funcionários, mas o app não está liberado. Ative na ficha e pesquise de novo para criar o dispositivo."),
+    por(ipTitulo("My Ahgora desligado"), ipSub("Está em Funcionários, mas o app não está liberado. Clique em Ativar My Ahgora: depois já dá para criar o dispositivo."),
       parecido, el("div", { class: "ip-acoes" }, ativar, denovo), ...maisAcoes(p, cracha, []), voltar);
     return;
   }
@@ -1672,7 +1672,7 @@ function maisAcoes(p, cracha, doDispositivo) {
   const verFace = tile("Ver face", "Mostra a foto cadastrada", "rosto", () => abrirFace(p, verFace, cracha, false));
   const resetFace = tile("Resetar face", "Mostra a foto e pede um novo cadastro", "rostoReset", () => abrirFace(p, resetFace, cracha, true));
   const senha = tile("Resetar senha", "Volta para a senha padrão", "chave", () => pedirResetSenha(p, senha));
-  const app = tile("Ativar My Ahgora", "Abre a ficha no Ahgora para ligar", "app", () => abrirNoAhgora(p, app));
+  const app = tile("Ativar My Ahgora", "Liga o app na ficha", "app", () => pedirAtivarApp(p, app));
   // e-mail: cadastrar (ficha sem e-mail) ou alterar (corrigir um errado); some se não deu pra ler a ficha
   const email = p.email === "" ? tile("Cadastrar e-mail", "A ficha está sem e-mail", "email", () => pedirEmail(p, email))
     : p.email ? tile("Alterar e-mail", "Corrige um e-mail errado", "email", () => pedirEmail(p, email, p.email)) : null;
@@ -1718,6 +1718,34 @@ async function resetarFace(p, btn, cracha) {
 
 /* Senha e My Ahgora: a ferramenta só abre a ficha da pessoa no Ahgora (janela já logada).
    Quem altera e salva é você, no próprio site: nada é mudado pela ferramenta. */
+/* ---------- ativar My Ahgora (marca o app na ficha; mesmo motor do reset de senha) ---------- */
+function pedirAtivarApp(p, btn) {
+  confirmar({
+    titulo: "Ativar o My Ahgora",
+    conteudo: [linhaPessoa(p.nome, p.matricula),
+      el("p", { class: "nota", style: "margin:0", textContent: "Liga a opção \"App Meu Registro de Ponto\" na ficha do Ahgora. A ferramenta marca só essa opção, salva e confere." })],
+    textoOk: "Sim, ativar", icone: "app",
+    onOk: () => ativarApp(p, btn),
+  });
+}
+async function ativarApp(p, btn) {
+  carregando(btn, "Ativando o My Ahgora");
+  const r = await fetch("/api/app/ativar", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ matricula: p.matricula, confirmado: true }) }).then(x => x.json())
+    .catch(() => ({ ok: false, erro: "A ferramenta não respondeu. Confira a ficha no Ahgora." }));
+  soltar(btn);
+  infoP.querySelector(".ip-aviso.forte")?.remove();
+  if (!r.ok) {
+    infoP.prepend(ipAviso(r.erro || "Não consegui ativar o My Ahgora.", "forte tremer"));
+    const abrir = botao("Abrir a ficha no navegador", "contorno", "app", () => abrirNoAhgora(p, abrir));
+    infoP.querySelector(".ip-aviso.forte").after(abrir);
+    return;
+  }
+  if (r.ja_estava) toast(`O My Ahgora de ${nomeCurto(p.nome)} já estava ligado.`);
+  else toast(r.conferido && !r.outros_mudaram ? "My Ahgora ligado e conferido." : "Salvo, mas a conferência estranhou algo. Confira no Ahgora.");
+  buscarNome(true, p.matricula);   // pesquisa de novo: agora dá para criar o dispositivo
+}
+
 /* ---------- cadastrar e-mail (só quando a ficha está sem; mesmo motor do reset de senha) ---------- */
 const EMAIL_OK = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 function pedirEmail(p, btn, inicial = "") {

@@ -370,6 +370,14 @@ def api_senha_resetar(m: Matricula):
     return _na_ficha(m.matricula, [], "reset de senha")
 
 
+@app.post("/api/app/ativar")
+def api_app_ativar(m: Matricula):
+    """Liga o My Ahgora (App Meu Registro de Ponto) na ficha, pela página, com travas e conferência."""
+    if not m.confirmado:
+        return JSONResponse({"ok": False, "tipo": "ahgora", "erro": "Ativação sem confirmação."}, status_code=400)
+    return _na_ficha(m.matricula, ["--ativar-app"], "ativação do My Ahgora")
+
+
 class NovoEmail(BaseModel):
     matricula: str
     email: str

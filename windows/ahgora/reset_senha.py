@@ -128,7 +128,24 @@ def _esperar_login(pg, campo):
 CAMPO_EMAIL = "dados[dados][email]"
 
 
-def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o_que="o campo", esperado=None):
+TEXTO_PERTO = """(e) => {
+  // o rótulo DESTA caixinha: <label for=...>, o <label> em volta, ou o 1º texto logo depois dela
+  if (e.id) { const l = document.querySelector('label[for="' + e.id + '"]'); if (l && l.innerText.trim()) return l.innerText.trim().slice(0, 200); }
+  const envolta = e.closest('label'); if (envolta && envolta.innerText.trim()) return envolta.innerText.trim().slice(0, 200);
+  let n = e;
+  for (let i = 0; i < 6 && n; i++, n = n.parentElement) {
+    for (let irmao = n.nextElementSibling; irmao; irmao = irmao.nextElementSibling) {
+      const t = (irmao.innerText || "").trim();
+      if (t) return t.slice(0, 200);
+    }
+  }
+  return "";
+}"""
+
+
+def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o_que="o campo", esperado=None,
+            marcar_rotulo=None):
+    """marcar_rotulo: o alvo é uma CAIXINHA; só marca se o texto ao lado dela bater com esse padrão."""
     """Troca UM campo da ficha (alvo) para valor, pela página do Ahgora, com todas as travas."""
     m = ficha._matricula_ok(matricula)
     url, cli = _url_e_cliente(m)
@@ -156,6 +173,12 @@ def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o
             antes = pg.evaluate(PEGAR_CAMPOS)
             if str(antes.get("dados[dados][matricula]") or "").strip() != m or not str(antes.get("dados[dados][nome]") or "").strip():
                 raise Parou("A ficha que abriu não é dessa matrícula. Nada foi alterado.")
+            if marcar_rotulo:
+                # caixinha: confere pelo TEXTO ao lado que é mesmo a do app (a ficha tem várias parecidas)
+                perto = campo.first.evaluate(TEXTO_PERTO)
+                if not re.search(marcar_rotulo, perto or ""):
+                    raise Parou(f"Não tenho certeza que essa é a opção de {o_que} na ficha. Nada foi alterado.")
+                valor = campo.first.get_attribute("value") or "on"
             if antes.get(alvo) == valor:
                 return {"ja_estava": True}
             if so_se_vazio and str(antes.get(alvo) or "").strip():
@@ -209,9 +232,20 @@ def _editar(matricula, alvo, valor, ignorar, revelar=False, so_se_vazio=False, o
                             break
                     if campo.first.is_visible():
                         break
-            if not campo.first.is_visible():
-                raise Parou(f"Não achei onde trocar {o_que} nessa ficha. Nada foi alterado.")
-            campo.first.fill(valor, timeout=5000)
+            if marcar_rotulo:
+                try:
+                    campo.first.check(timeout=5000)
+                except Exception:
+                    try:
+                        campo.first.check(timeout=5000, force=True)      # caixinha estilizada (escondida)
+                    except Exception:
+                        pass
+                if not campo.first.is_checked():
+                    raise Parou(f"Não consegui marcar {o_que} nessa ficha. Nada foi alterado.")
+            else:
+                if not campo.first.is_visible():
+                    raise Parou(f"Não achei onde trocar {o_que} nessa ficha. Nada foi alterado.")
+                campo.first.fill(valor, timeout=5000)
 
             salvar = None
             for sel in ["button", "input[type=submit]", "input[type=button]"]:
@@ -280,6 +314,16 @@ def resetar(matricula):
     return r
 
 
+CAMPO_APP = "dados[dados][permitido_batida_mobile]"
+ROTULO_APP = r"(?i)^\W*(app\s+)?meu\s+registro\s+de\s+ponto|my\s*ahgora"
+
+
+def ativar_app(matricula):
+    """Liga o My Ahgora (App Meu Registro de Ponto) na ficha."""
+    return _editar(matricula, CAMPO_APP, None, {CAMPO_APP, "akey"}, o_que="o app My Ahgora",
+                   marcar_rotulo=ROTULO_APP)
+
+
 EMAIL_OK = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
@@ -302,7 +346,9 @@ def main(argv=None):
     """MATRICULA (reseta a senha), MATRICULA --email NOVO (cadastra) ou MATRICULA --email NOVO --antigo ATUAL (corrige)."""
     argv = argv if argv is not None else sys.argv[1:]
     try:
-        if len(argv) >= 3 and argv[1] == "--email":
+        if len(argv) >= 2 and argv[1] == "--ativar-app":
+            r = {"ok": True, **ativar_app(argv[0])}
+        elif len(argv) >= 3 and argv[1] == "--email":
             antigo = argv[4] if len(argv) >= 5 and argv[3] == "--antigo" else None
             r = {"ok": True, **cadastrar_email(argv[0], argv[2], antigo)}
         else:
