@@ -21,10 +21,10 @@ Público, a atualização funciona sem nada. Privado, cada computador precisaria
 no `.env` da ferramenta: `ATUALIZACAO_TOKEN=github_pat_...`. Nunca coloque a chave no código.
 
 ## Publicar uma versão nova
-1. Aumente `VERSAO` em `linux/ahgora/versao.py` **e** `windows/ahgora/versao.py` (ex.: `1.1.0`).
-2. No GitHub: aba **Actions** > **Publicar versão** > **Run workflow**. Digite a versão (`1.1.0`) e o que mudou
-   (itens separados por `;`). Também funciona criando a tag: `git tag -a v1.1.0 -m "..."` + `git push --tags`.
-3. O GitHub monta o pacote do Linux e o `.exe` do Windows sozinho (uns 10 minutos) e publica em Releases.
+Mude `VERSAO` em `linux/ahgora/versao.py` **e** `windows/ahgora/versao.py` (ex.: `1.1.0`) e envie pro `main`.
+O GitHub monta o pacote do Linux e o `.exe` do Windows sozinho (aba **Actions**, uns 10 minutos) e publica em
+Releases. O texto do commit que mudou a versão vira o "o que mudou" da janela de atualizar.
+(Também dá para rodar na mão: Actions > Publicar versão > Run workflow.)
 
 ## Segurança
 Nada de senha, cookie ou dado de servidor vai para cá (veja `.gitignore`): o login do Ahgora fica

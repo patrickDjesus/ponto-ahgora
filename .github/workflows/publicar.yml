@@ -1,10 +1,15 @@
-# Publica uma versão nova: ao criar uma tag vX.Y.Z, monta o pacote do Linux e o .exe do
-# Windows e põe os dois na página "Releases". As ferramentas instaladas procuram lá.
+# Publica uma versão nova: monta o pacote do Linux e o .exe do Windows e põe os dois na
+# página "Releases". As ferramentas instaladas procuram lá e avisam "Atualizar agora".
+#
+# Dispara sozinho quando o número da versão (ahgora/versao.py) muda no main.
+# Também dá para rodar na mão (aba Actions > Publicar versão > Run workflow) ou por tag vX.Y.Z.
 name: Publicar versão
 on:
   push:
+    branches: [main]
+    paths: ["linux/ahgora/versao.py", "windows/ahgora/versao.py"]
     tags: ["v*"]
-  workflow_dispatch:          # botão "Run workflow" na aba Actions
+  workflow_dispatch:
     inputs:
       versao:
         description: "Versão (igual à do código, ex.: 1.0.0)"
@@ -13,23 +18,38 @@ on:
         description: "O que mudou (separe os itens com ;)"
         required: false
         default: "Melhorias e correções"
-env:
-  TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.versao) || github.ref_name }}
 permissions:
   contents: write
 jobs:
   conferir:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      publicar: ${{ steps.v.outputs.publicar }}
     steps:
       - uses: actions/checkout@v4
-      - name: A versão no código tem que ser igual à da tag
+      - id: v
+        name: Versão do código (e se ela já foi publicada)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENTRADA: ${{ inputs.versao }}
         run: |
-          V="${TAG#v}"
-          for f in linux/ahgora/versao.py windows/ahgora/versao.py; do
-            grep -q "VERSAO = \"$V\"" "$f" || { echo "::error::$f não está na versão $V"; exit 1; }
-          done
+          V=$(sed -n 's/^VERSAO = "\(.*\)"/\1/p' linux/ahgora/versao.py)
+          W=$(sed -n 's/^VERSAO = "\(.*\)"/\1/p' windows/ahgora/versao.py)
+          [ "$V" = "$W" ] || { echo "::error::Linux ($V) e Windows ($W) com versões diferentes"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$ENTRADA" != "$V" ]; then
+            echo "::error::O código está na versão $V, não $ENTRADA"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$V" ]; then
+            echo "::error::A tag $GITHUB_REF_NAME não bate com a versão $V do código"; exit 1; fi
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A versão $V já está publicada: nada a fazer."; echo "publicar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          fi
   linux:
     needs: conferir
+    if: needs.conferir.outputs.publicar == 'sim'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +58,7 @@ jobs:
         with: { name: linux, path: ponto-ahgora-linux.zip }
   windows:
     needs: conferir
+    if: needs.conferir.outputs.publicar == 'sim'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,21 +79,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: PontoAhgora-equipe.zip }
   publicar:
-    needs: [linux, windows]
+    needs: [conferir, linux, windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
       - uses: actions/download-artifact@v4
         with: { merge-multiple: true }
       - name: Cria a versão no GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           NOTAS: ${{ inputs.notas }}
+          TAG: ${{ needs.conferir.outputs.tag }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             printf '%s' "$NOTAS" | tr ';' '\n' | sed 's/^ *//; /^$/d; s/^/- /' > notas.md
-            gh release create "$TAG" ponto-ahgora-linux.zip PontoAhgora-equipe.zip \
-              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Versão ${TAG#v}" --notes-file notas.md
           else
-            gh release create "$TAG" ponto-ahgora-linux.zip PontoAhgora-equipe.zip \
-              --repo "$GITHUB_REPOSITORY" --title "Versão ${TAG#v}" --notes-from-tag
+            # o que mudou = texto do commit que subiu a versão (sem as linhas de assinatura)
+            git log -1 --format=%b | grep -v -E '^(Co-Authored-By|Claude-Session):' | sed '/^$/d' > notas.md
+            [ -s notas.md ] || echo "- Melhorias e correções" > notas.md
           fi
+          gh release create "$TAG" ponto-ahgora-linux.zip PontoAhgora-equipe.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Versão ${TAG#v}" --notes-file notas.md
